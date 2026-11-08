@@ -42,7 +42,11 @@ fun VoiceStatusCard(plugin: VoicePlugin) {
         Row(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             PulsingMic(active = state.listening)
             Text(
-                text = state.transcript ?: stringResource(statusResource(state.status)),
+                text = if (state.listening) {
+                    state.transcript ?: stringResource(statusResource(state.status))
+                } else {
+                    stringResource(statusResource(state.status))
+                },
                 modifier = Modifier.padding(start = 14.dp),
                 color = VoyagerColors.TextPrimary,
                 fontSize = 20.sp,
@@ -78,6 +82,9 @@ private fun statusResource(status: VoiceStatus): Int = when (status) {
     VoiceStatus.UNKNOWN,
     -> R.string.voyager_voice_not_understood
     VoiceStatus.UNSUPPORTED -> R.string.voyager_voice_unsupported
+    VoiceStatus.NOT_FOUND -> R.string.voyager_voice_not_found
+    VoiceStatus.AMBIGUOUS -> R.string.voyager_voice_ambiguous
+    VoiceStatus.FAILED -> R.string.voyager_voice_failed
     VoiceStatus.NOTHING_HEARD -> R.string.voyager_voice_nothing_heard
     VoiceStatus.PERMISSION_DENIED -> R.string.voyager_voice_permission_denied
     VoiceStatus.UNAVAILABLE -> R.string.voyager_voice_unavailable

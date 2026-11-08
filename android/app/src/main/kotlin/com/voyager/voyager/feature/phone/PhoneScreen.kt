@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -41,16 +43,17 @@ import com.voyager.voyager.core.ui.VoyagerColors
 @Composable
 fun PhoneScreen(plugin: PhonePlugin, compact: Boolean = false) {
     val call by plugin.state.collectAsStateWithLifecycle()
+    val messages by plugin.messages.collectAsStateWithLifecycle()
+    val consent by plugin.messageConsent.collectAsStateWithLifecycle()
+    val access by plugin.messageAccess.collectAsStateWithLifecycle()
     val current = call
     if (current == null) {
-        Box(modifier = if (compact) Modifier else Modifier.fillMaxSize().background(VoyagerColors.Ground), contentAlignment = Alignment.Center) {
-            Text(
-                text = stringResource(R.string.voyager_no_active_call),
-                modifier = if (compact) Modifier.padding(32.dp) else Modifier,
-                color = VoyagerColors.TextSecondary,
-                fontSize = 20.sp,
-            )
-        }
+        MessagePane(
+            messages = if (compact) messages.take(1) else messages,
+            consent = consent,
+            access = access,
+            compact = compact,
+        )
         return
     }
     Column(
@@ -88,6 +91,51 @@ fun PhoneScreen(plugin: PhonePlugin, compact: Boolean = false) {
                     onClick = { plugin.answer() },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun MessagePane(
+    messages: List<MessagePreview>,
+    consent: Boolean,
+    access: Boolean,
+    compact: Boolean,
+) {
+    val text = when {
+        !consent -> stringResource(R.string.voyager_messages_need_consent)
+        !access -> stringResource(R.string.voyager_messages_need_access)
+        messages.isEmpty() -> stringResource(R.string.voyager_no_messages)
+        else -> null
+    }
+    Column(
+        modifier = Modifier
+            .then(if (compact) Modifier else Modifier.fillMaxSize().verticalScroll(rememberScrollState()))
+            .background(if (compact) VoyagerColors.Surface else VoyagerColors.Ground, RoundedCornerShape(if (compact) 20.dp else 0.dp))
+            .then(if (compact) Modifier.border(1.dp, VoyagerColors.Accent, RoundedCornerShape(20.dp)) else Modifier)
+            .padding(if (compact) 16.dp else 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (text != null) {
+            Text(text = text, color = VoyagerColors.TextSecondary, fontSize = if (compact) 18.sp else 20.sp)
+            return@Column
+        }
+        messages.forEach { message ->
+            Text(
+                text = message.sender.ifBlank { stringResource(R.string.voyager_message_sender) },
+                color = VoyagerColors.TextPrimary,
+                fontSize = if (compact) 22.sp else 28.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = message.body,
+                color = VoyagerColors.TextPrimary,
+                fontSize = if (compact) 18.sp else 22.sp,
+                maxLines = if (compact) 2 else 4,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

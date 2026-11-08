@@ -44,6 +44,7 @@ app.*.map.json
 /android/app/profile
 /android/build/
 /roadstr-integration/build/
+/roadstr-integration/.cxx/
 /android/app/release
 
 # Local SDK paths — machine-specific, never portable between checkouts.

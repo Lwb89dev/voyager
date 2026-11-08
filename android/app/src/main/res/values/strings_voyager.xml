@@ -47,6 +47,9 @@
     <string name="voyager_voice_requested">Command requested</string>
     <string name="voyager_voice_not_understood">I didn’t catch that</string>
     <string name="voyager_voice_unsupported">I cannot do that yet</string>
+    <string name="voyager_voice_not_found">Nothing matches that</string>
+    <string name="voyager_voice_ambiguous">That matches more than one saved place</string>
+    <string name="voyager_voice_failed">That did not work</string>
     <string name="voyager_voice_nothing_heard">Nothing heard</string>
     <string name="voyager_voice_permission_denied">Microphone permission is required</string>
     <string name="voyager_voice_unavailable">Offline voice commands are unavailable</string>
@@ -62,6 +65,12 @@
     <string name="voyager_active_call">Active call</string>
     <string name="voyager_answer_call">Answer</string>
     <string name="voyager_reject_call">Reject</string>
+    <string name="voyager_message_previews">Message previews</string>
+    <string name="voyager_message_previews_why">Keeps a few incoming messages in memory for this drive. Nothing is saved.</string>
+    <string name="voyager_messages_need_consent">Message previews are off</string>
+    <string name="voyager_messages_need_access">Turn on notification access for Voyager. SMS permission is not used.</string>
+    <string name="voyager_no_messages">No messages</string>
+    <string name="voyager_message_sender">Message</string>
     <string name="voyager_continue">Continue</string>
     <string name="voyager_migration_checking">Checking existing Voyager data…</string>
     <string name="voyager_migration_failed">Existing Voyager data could not be imported. Your original files have not been changed.</string>
@@ -78,6 +87,7 @@
     <string name="voyager_add_podcast">Add a podcast</string>
     <string name="voyager_no_subscriptions">No podcast subscriptions</string>
     <string name="voyager_no_episodes">No episodes</string>
+    <string name="voyager_section_phone">PHONE</string>
     <string name="voyager_section_display">DISPLAY</string>
     <string name="voyager_section_info">INFO</string>
     <string name="voyager_info_version">Version</string>

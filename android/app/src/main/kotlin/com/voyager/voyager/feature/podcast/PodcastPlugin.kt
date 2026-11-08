@@ -165,6 +165,49 @@ class PodcastPlugin(
         )
     }
 
+    suspend fun playLatest(): Boolean {
+        val subscription = _state.value.subscriptions.firstOrNull()
+            ?: withContext(Dispatchers.IO) {
+                runCatching { repository.subscriptions() }.getOrElse { error ->
+                    if (error is CancellationException) throw error
+                    emptyList()
+                }
+            }.firstOrNull()
+            ?: return false
+        val page = try {
+            withContext(Dispatchers.IO) { repository.episodePage(subscription) }
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            _state.value = _state.value.copy(error = "Podcast feed could not be loaded")
+            return false
+        }
+        val queue = page.episodes.filter { it.audioUrl.isNotBlank() }
+        val episode = queue.firstOrNull() ?: return false
+        _state.value = _state.value.copy(
+            subscriptions = _state.value.subscriptions.ifEmpty { listOf(subscription) },
+            selected = subscription,
+            episodes = page.episodes,
+            episodesFromCache = page.fromCache,
+            loading = false,
+            error = null,
+        )
+        return try {
+            val startPosition = withContext(Dispatchers.IO) {
+                progressStore.load(episode.guid)?.resumePositionMs()
+            } ?: 0L
+            playback.play(
+                tracks = queue.map(PodcastEpisode::toTrack),
+                startIndex = queue.indexOfFirst { it.guid == episode.guid }.coerceAtLeast(0),
+                startPositionMs = startPosition,
+            )
+            true
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            _state.value = _state.value.copy(error = "Playback could not be started")
+            false
+        }
+    }
+
     fun play(episode: PodcastEpisode) = scope.launch {
         try {
             val queue = _state.value.episodes.ifEmpty { listOf(episode) }

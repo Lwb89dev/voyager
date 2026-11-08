@@ -40,6 +40,12 @@ class PhonePlugin(context: Context) : VoyagerPlugin() {
     private val _wantsOverlay = MutableStateFlow(false)
     override val wantsOverlay: StateFlow<Boolean> = _wantsOverlay
     val state: StateFlow<CallInfo?> = CallStateBus.state
+    val messages: StateFlow<List<MessagePreview>> = MessagePreviewHub.messages
+    val messageConsent: StateFlow<Boolean> = MessagePreviewHub.consent
+    val messageAccess: StateFlow<Boolean> = MessagePreviewHub.connected
+    private val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private var latestSeen: MessagePreview? = null
+    private val _unseenMessage = MutableStateFlow(false)
 
     override val manifest = PluginManifest(
         id = ID,
@@ -51,10 +57,37 @@ class PhonePlugin(context: Context) : VoyagerPlugin() {
     )
 
     override suspend fun initialize() {
+        MessagePreviewHub.setConsent(preferences.getBoolean(PREF_MESSAGE_PREVIEWS, false))
         scope.launch {
-            state.collect { call -> _wantsOverlay.value = call != null }
+            state.collect { refreshOverlay() }
+        }
+        scope.launch {
+            messages.collect { current ->
+                val newest = newestUnseenMessage(latestSeen, current)
+                if (newest != null) {
+                    _unseenMessage.value = true
+                    latestSeen = newest
+                } else if (current.isEmpty()) {
+                    latestSeen = null
+                }
+                refreshOverlay()
+            }
         }
     }
+
+    fun setMessagePreviewsEnabled(enabled: Boolean) {
+        preferences.edit().putBoolean(PREF_MESSAGE_PREVIEWS, enabled).apply()
+        MessagePreviewHub.setConsent(enabled)
+        if (!enabled) {
+            _unseenMessage.value = false
+            latestSeen = null
+        }
+        refreshOverlay()
+    }
+
+    fun messageReadiness(): MessageReadiness = MessagePreviewHub.readiness()
+
+    fun readAloudText(): String? = MessagePreviewHub.readAloudText()
 
     fun answer(): Boolean = CallStateBus.answer()
     fun reject(): Boolean = CallStateBus.reject()
@@ -65,9 +98,24 @@ class PhonePlugin(context: Context) : VoyagerPlugin() {
     @Composable
     override fun OverlayContent() = PhoneScreen(this, compact = true)
 
-    override fun close() = scope.cancel()
+    override fun onVisibilityChanged(visible: Boolean) {
+        if (!visible) return
+        _unseenMessage.value = false
+        refreshOverlay()
+    }
+
+    override fun close() {
+        MessagePreviewHub.clear()
+        scope.cancel()
+    }
+
+    private fun refreshOverlay() {
+        _wantsOverlay.value = state.value != null || (_unseenMessage.value && messages.value.isNotEmpty())
+    }
 
     companion object {
         const val ID = "phone"
+        const val PREFS = "voyager_automotive"
+        const val PREF_MESSAGE_PREVIEWS = "message_previews"
     }
 }

@@ -27,6 +27,9 @@ enum class VoiceStatus {
     LOW_CONFIDENCE,
     UNKNOWN,
     UNSUPPORTED,
+    NOT_FOUND,
+    AMBIGUOUS,
+    FAILED,
     NOTHING_HEARD,
     PERMISSION_DENIED,
     UNAVAILABLE,
@@ -124,13 +127,19 @@ class VoicePlugin(
                     VoiceLanguage.ENGLISH
                 }
                 val command = VoiceCommandParser(language).parse(outcome.text)
-                val status = when (dispatcher.dispatch(command)) {
-                    VoiceDispatchResult.REQUESTED -> VoiceStatus.REQUESTED
-                    VoiceDispatchResult.LOW_CONFIDENCE -> VoiceStatus.LOW_CONFIDENCE
-                    VoiceDispatchResult.UNKNOWN -> VoiceStatus.UNKNOWN
-                    VoiceDispatchResult.UNSUPPORTED -> VoiceStatus.UNSUPPORTED
+                scope.launch {
+                    val status = when (dispatcher.dispatch(command)) {
+                        VoiceDispatchResult.REQUESTED -> VoiceStatus.REQUESTED
+                        VoiceDispatchResult.LOW_CONFIDENCE -> VoiceStatus.LOW_CONFIDENCE
+                        VoiceDispatchResult.UNKNOWN -> VoiceStatus.UNKNOWN
+                        VoiceDispatchResult.UNSUPPORTED -> VoiceStatus.UNSUPPORTED
+                        VoiceDispatchResult.NOT_FOUND -> VoiceStatus.NOT_FOUND
+                        VoiceDispatchResult.AMBIGUOUS -> VoiceStatus.AMBIGUOUS
+                        VoiceDispatchResult.FAILED -> VoiceStatus.FAILED
+                        VoiceDispatchResult.UNAVAILABLE -> VoiceStatus.UNAVAILABLE
+                    }
+                    present(status, outcome.text)
                 }
-                present(status, outcome.text)
             }
             SpeechOutcome.NothingHeard -> present(VoiceStatus.NOTHING_HEARD)
             SpeechOutcome.Cancelled -> hide()

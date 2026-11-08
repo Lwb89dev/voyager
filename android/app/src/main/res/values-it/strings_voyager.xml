@@ -47,6 +47,9 @@
     <string name="voyager_voice_requested">Comando richiesto</string>
     <string name="voyager_voice_not_understood">Non ho capito</string>
     <string name="voyager_voice_unsupported">Non posso ancora farlo</string>
+    <string name="voyager_voice_not_found">Non trovo nulla che corrisponda</string>
+    <string name="voyager_voice_ambiguous">Corrisponde a più di un luogo salvato</string>
+    <string name="voyager_voice_failed">Non ha funzionato</string>
     <string name="voyager_voice_nothing_heard">Non ho sentito nulla</string>
     <string name="voyager_voice_permission_denied">È necessaria l’autorizzazione al microfono</string>
     <string name="voyager_voice_unavailable">Comandi vocali offline non disponibili</string>
@@ -62,6 +65,12 @@
     <string name="voyager_active_call">Chiamata attiva</string>
     <string name="voyager_answer_call">Rispondi</string>
     <string name="voyager_reject_call">Rifiuta</string>
+    <string name="voyager_message_previews">Anteprime messaggi</string>
+    <string name="voyager_message_previews_why">Tiene in memoria pochi messaggi in arrivo per questo viaggio. Non salva nulla.</string>
+    <string name="voyager_messages_need_consent">Le anteprime dei messaggi sono disattivate</string>
+    <string name="voyager_messages_need_access">Attiva l’accesso alle notifiche per Voyager. Il permesso SMS non viene usato.</string>
+    <string name="voyager_no_messages">Nessun messaggio</string>
+    <string name="voyager_message_sender">Messaggio</string>
     <string name="voyager_continue">Continua</string>
     <string name="voyager_migration_checking">Controllo dei dati Voyager esistenti…</string>
     <string name="voyager_migration_failed">Impossibile importare i dati Voyager esistenti. I file originali non sono stati modificati.</string>
@@ -78,6 +87,7 @@
     <string name="voyager_add_podcast">Aggiungi un podcast</string>
     <string name="voyager_no_subscriptions">Nessuna iscrizione ai podcast</string>
     <string name="voyager_no_episodes">Nessun episodio</string>
+    <string name="voyager_section_phone">TELEFONO</string>
     <string name="voyager_section_display">SCHERMO</string>
     <string name="voyager_section_info">INFO</string>
     <string name="voyager_info_version">Versione</string>

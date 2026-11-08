@@ -43,9 +43,13 @@ import com.voyager.voyager.feature.dashboard.NavigationPlugin
 import com.voyager.voyager.feature.music.MusicPlugin
 import com.voyager.voyager.feature.music.MusicSource
 import com.voyager.voyager.feature.music.PlaybackStateBus
+import app.roadstr.feature.home.NativeHostCommandKind
+import app.roadstr.feature.home.NativeHostCommandStatus
+import com.voyager.voyager.feature.phone.MessageReadiness
 import com.voyager.voyager.feature.phone.PhonePlugin
 import com.voyager.voyager.feature.podcast.PodcastPlugin
 import com.voyager.voyager.feature.voice.VoiceCommandDispatcher
+import com.voyager.voyager.feature.voice.VoiceDispatchResult
 import com.voyager.voyager.feature.voice.VoicePlugin
 import com.voyager.voyager.feature.weather.WeatherLocation
 import com.voyager.voyager.feature.weather.WeatherPlugin
@@ -82,6 +86,7 @@ class MainActivity : NativeRoadTestActivity() {
         if (granted) musicPlugin?.let { plugin -> lifecycleScope.launch { plugin.reload() } }
     }
     private var voicePlugin: VoicePlugin? = null
+    private var phonePlugin: PhonePlugin? = null
     private var pluginService: PluginService? = null
     private var closeSettings: (() -> Unit)? = null
     private var expandChrome: (() -> Unit)? = null
@@ -159,6 +164,9 @@ class MainActivity : NativeRoadTestActivity() {
             var remapVolume by remember {
                 mutableStateOf(keyPreferences.getBoolean(KEY_REMAP_VOLUME, false))
             }
+            var messagePreviews by remember {
+                mutableStateOf(keyPreferences.getBoolean(PhonePlugin.PREF_MESSAGE_PREVIEWS, false))
+            }
             var chromeCollapsed by remember {
                 mutableStateOf(keyPreferences.getBoolean(KEY_CHROME_COLLAPSED, false))
             }
@@ -184,6 +192,7 @@ class MainActivity : NativeRoadTestActivity() {
                     val weather = WeatherPlugin(this@MainActivity)
                     register(weather)
                     val phone = PhonePlugin(this@MainActivity)
+                    phonePlugin = phone
                     register(phone)
                     val voice = VoicePlugin(
                         speechProvider = { speechGateway },
@@ -212,6 +221,53 @@ class MainActivity : NativeRoadTestActivity() {
                             },
                             showNavigation = { activate(NavigationPlugin.ID) },
                             showWeather = { activate(WeatherPlugin.ID) },
+                            navigateHome = {
+                                activate(NavigationPlugin.ID)
+                                voiceResult(hostCommands.await(NativeHostCommandKind.NAVIGATE_SAVED, "home"))
+                            },
+                            navigateSaved = { name ->
+                                activate(NavigationPlugin.ID)
+                                val saved = hostCommands.await(NativeHostCommandKind.NAVIGATE_SAVED, name)
+                                if (saved == NativeHostCommandStatus.NOT_FOUND) {
+                                    voiceResult(hostCommands.await(NativeHostCommandKind.SEARCH, name))
+                                } else {
+                                    voiceResult(saved)
+                                }
+                            },
+                            searchPlace = { query ->
+                                activate(NavigationPlugin.ID)
+                                voiceResult(hostCommands.await(NativeHostCommandKind.SEARCH, query))
+                            },
+                            findParking = {
+                                activate(NavigationPlugin.ID)
+                                voiceResult(hostCommands.await(NativeHostCommandKind.NEARBY_PARKING))
+                            },
+                            findCharging = {
+                                activate(NavigationPlugin.ID)
+                                voiceResult(hostCommands.await(NativeHostCommandKind.NEARBY_CHARGING))
+                            },
+                            stopNavigation = {
+                                activate(NavigationPlugin.ID)
+                                voiceResult(hostCommands.await(NativeHostCommandKind.STOP_NAVIGATION))
+                            },
+                            playPodcast = {
+                                if (podcast.playLatest()) VoiceDispatchResult.REQUESTED else VoiceDispatchResult.NOT_FOUND
+                            },
+                            readMessages = {
+                                when (phone.messageReadiness()) {
+                                    MessageReadiness.DISABLED -> VoiceDispatchResult.UNSUPPORTED
+                                    MessageReadiness.UNBOUND -> VoiceDispatchResult.UNAVAILABLE
+                                    MessageReadiness.EMPTY -> VoiceDispatchResult.NOT_FOUND
+                                    MessageReadiness.READY -> {
+                                        val text = phone.readAloudText()
+                                        if (text != null && voiceGateway.announceHost(text)) {
+                                            VoiceDispatchResult.REQUESTED
+                                        } else {
+                                            VoiceDispatchResult.UNAVAILABLE
+                                        }
+                                    }
+                                }
+                            },
                             answerCall = phone::answer,
                             rejectCall = phone::reject,
                         ),
@@ -270,6 +326,11 @@ class MainActivity : NativeRoadTestActivity() {
                         onRemapVolumeChange = { enabled ->
                             keyPreferences.edit().putBoolean(KEY_REMAP_VOLUME, enabled).apply()
                             remapVolume = enabled
+                        },
+                        messagePreviews = messagePreviews,
+                        onMessagePreviewsChange = { enabled ->
+                            messagePreviews = enabled
+                            phonePlugin?.setMessagePreviewsEnabled(enabled)
                         },
                         onClose = { settingsOpen = false },
                     )
@@ -365,4 +426,12 @@ class MainActivity : NativeRoadTestActivity() {
         private const val KEY_REMAP_VOLUME = "remap_volume_keys"
         private const val KEY_CHROME_COLLAPSED = "voyager_chrome_collapsed"
     }
+}
+
+private fun voiceResult(status: NativeHostCommandStatus): VoiceDispatchResult = when (status) {
+    NativeHostCommandStatus.ACCEPTED -> VoiceDispatchResult.REQUESTED
+    NativeHostCommandStatus.AMBIGUOUS -> VoiceDispatchResult.AMBIGUOUS
+    NativeHostCommandStatus.NOT_FOUND -> VoiceDispatchResult.NOT_FOUND
+    NativeHostCommandStatus.UNAVAILABLE -> VoiceDispatchResult.UNAVAILABLE
+    NativeHostCommandStatus.FAILED -> VoiceDispatchResult.FAILED
 }

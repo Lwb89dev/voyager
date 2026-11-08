@@ -1,6 +1,8 @@
 package com.voyager.voyager.feature.dashboard
 
 import androidx.compose.foundation.background
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,6 +22,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -30,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voyager.voyager.R
 import com.voyager.voyager.core.ui.VoyagerColors
+import com.voyager.voyager.feature.phone.VoyagerMessageListener
 
 @Composable
 fun AutomotiveSettingsScreen(
@@ -38,6 +49,8 @@ fun AutomotiveSettingsScreen(
     onKeepAwakeChange: (Boolean) -> Unit,
     onNightDimmingChange: (Boolean) -> Unit,
     onRemapVolumeChange: (Boolean) -> Unit,
+    messagePreviews: Boolean,
+    onMessagePreviewsChange: (Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -75,6 +88,34 @@ fun AutomotiveSettingsScreen(
                     subtitle = stringResource(R.string.voyager_wheel_controls_why),
                     checked = remapVolumeKeys,
                     onCheckedChange = onRemapVolumeChange,
+                )
+            }
+            item { SettingsSection(stringResource(R.string.voyager_section_phone), modifier = Modifier.padding(top = 20.dp)) }
+            item {
+                val context = LocalContext.current
+                var accessEnabled by remember { mutableStateOf(VoyagerMessageListener.isEnabled(context)) }
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner, context) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            accessEnabled = VoyagerMessageListener.isEnabled(context)
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+                SettingSwitch(
+                    title = stringResource(R.string.voyager_message_previews),
+                    subtitle = stringResource(
+                        if (accessEnabled) R.string.voyager_message_previews_why else R.string.voyager_messages_need_access,
+                    ),
+                    checked = messagePreviews,
+                    onCheckedChange = { enabled ->
+                        onMessagePreviewsChange(enabled)
+                        if (enabled && !accessEnabled) {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        }
+                    },
                 )
             }
             item { SettingsSection(stringResource(R.string.voyager_section_info), modifier = Modifier.padding(top = 20.dp)) }

@@ -1,0 +1,336 @@
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeHostCommands.kt b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeHostCommands.kt
+new file mode 100644
+index 0000000..626dfb5
+--- /dev/null
++++ b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeHostCommands.kt
+@@ -0,0 +1,103 @@
++package app.roadstr.feature.home
++
++import java.util.Locale
++import kotlinx.coroutines.TimeoutCancellationException
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.filterNotNull
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.withTimeout
++
++/**
++ * One-slot command bus a host can use to ask the existing shell to search,
++ * route, or stop. The shell performs the work with its own coordinator and
++ * navigation session, then posts a receipt. This is not a second router.
++ */
++enum class NativeHostCommandKind {
++    STOP_NAVIGATION,
++    NAVIGATE_SAVED,
++    SEARCH,
++    NEARBY_PARKING,
++    NEARBY_CHARGING,
++}
++
++enum class NativeHostCommandStatus {
++    ACCEPTED,
++    AMBIGUOUS,
++    NOT_FOUND,
++    UNAVAILABLE,
++    FAILED,
++}
++
++data class NativeHostCommand(
++    val id: Long,
++    val kind: NativeHostCommandKind,
++    val query: String? = null,
++)
++
++data class NativeHostCommandReceipt(
++    val id: Long,
++    val status: NativeHostCommandStatus,
++)
++
++class NativeHostCommandBus {
++    private val lock = Any()
++    private var nextId = 1L
++    private val _pending = MutableStateFlow<NativeHostCommand?>(null)
++    private val _receipts = MutableStateFlow<NativeHostCommandReceipt?>(null)
++    val pending: StateFlow<NativeHostCommand?> = _pending.asStateFlow()
++    val receipts: StateFlow<NativeHostCommandReceipt?> = _receipts.asStateFlow()
++
++    fun submit(kind: NativeHostCommandKind, query: String? = null): Long? = synchronized(lock) {
++        if (_pending.value != null) return null
++        val id = nextId++
++        _pending.value = NativeHostCommand(
++            id = id,
++            kind = kind,
++            query = query?.trim()?.take(MAX_QUERY)?.ifEmpty { null },
++        )
++        id
++    }
++
++    fun consume(id: Long, status: NativeHostCommandStatus) {
++        synchronized(lock) {
++            if (_pending.value?.id != id) return
++            _pending.value = null
++        }
++        _receipts.value = NativeHostCommandReceipt(id, status)
++    }
++
++    suspend fun await(
++        kind: NativeHostCommandKind,
++        query: String? = null,
++        timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
++    ): NativeHostCommandStatus {
++        val id = submit(kind, query) ?: return NativeHostCommandStatus.FAILED
++        return try {
++            withTimeout(timeoutMillis) {
++                receipts.filterNotNull().first { it.id == id }.status
++            }
++        } catch (_: TimeoutCancellationException) {
++            consume(id, NativeHostCommandStatus.FAILED)
++            NativeHostCommandStatus.FAILED
++        }
++    }
++
++    companion object {
++        const val MAX_QUERY = 200
++        const val DEFAULT_TIMEOUT_MILLIS = 20_000L
++    }
++}
++
++/** Home is a saved place labelled "home" or "casa". Any other query is an exact label. */
++fun matchingSavedLabelIndexes(labels: List<String>, query: String?): List<Int> {
++    val needle = query?.trim()?.lowercase(Locale.ROOT).orEmpty()
++    if (needle.isEmpty()) return emptyList()
++    val home = needle == "home" || needle == "casa"
++    return labels.mapIndexedNotNull { index, label ->
++        val normalized = label.trim().lowercase(Locale.ROOT)
++        val matches = if (home) normalized == "home" || normalized == "casa" else normalized == needle
++        index.takeIf { matches }
++    }
++}
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
+index 1fdd658..671e1f2 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
+@@ -402,6 +402,9 @@ fun NativeRoadstrShell(
+     /** Latest explicit JSON destination delivered by the Android launcher. */
+     externalDestinationRequest: NativeExternalDestinationRequest? = null,
+     onExternalDestinationConsumed: (Long) -> Unit = {},
++    /** Optional host command. Null leaves the shell exactly as upstream. */
++    hostCommand: NativeHostCommand? = null,
++    onHostCommandConsumed: (Long, NativeHostCommandStatus) -> Unit = { _, _ -> },
+ ) {
+     val settingsSession = remember(initialSettings) { NativeSettingsSession(initialSettings) }
+     val settingsState by settingsSession.state.collectAsState()
+@@ -2051,6 +2054,135 @@ fun NativeRoadstrShell(
+                 }
+             }
+         }
++        // A voice or host "go" is accepted only after this session actually starts.
++        var pendingHostNavigation by remember { mutableStateOf<Long?>(null) }
++        LaunchedEffect(
++            routePlanningState.status,
++            routePlanningState.failure,
++            routePlanningState.revision,
++            pendingHostNavigation,
++        ) {
++            val id = pendingHostNavigation ?: return@LaunchedEffect
++            if (hostCommand?.id != id) return@LaunchedEffect
++            when (routePlanningState.status) {
++                NativeRoutePlanningStatus.Alternatives -> {
++                    val revision = routePlanningState.revision
++                    if (!routePlanningSession.confirmSelection(revision)) return@LaunchedEffect
++                    startSelectedRoute()
++                    pendingHostNavigation = null
++                    val started = activeNavigationSession.state.value.active
++                    onHostCommandConsumed(
++                        id,
++                        if (started) NativeHostCommandStatus.ACCEPTED else NativeHostCommandStatus.FAILED,
++                    )
++                }
++                NativeRoutePlanningStatus.Planner -> {
++                    if (routePlanningState.failure == null) return@LaunchedEffect
++                    pendingHostNavigation = null
++                    onHostCommandConsumed(id, NativeHostCommandStatus.FAILED)
++                }
++                else -> Unit
++            }
++        }
++        LaunchedEffect(hostCommand?.id) {
++            val command = hostCommand
++            if (command == null) {
++                val abandoned = pendingHostNavigation
++                pendingHostNavigation = null
++                if (abandoned != null) journeyCoordinator?.cancelRoute()
++                return@LaunchedEffect
++            }
++            when (command.kind) {
++                NativeHostCommandKind.STOP_NAVIGATION -> {
++                    val navigating = activeNavigationState.active || transitNavigationState.active
++                    val planning = routePlanningState.status != NativeRoutePlanningStatus.Hidden
++                    if (!navigating && !planning) {
++                        onHostCommandConsumed(command.id, NativeHostCommandStatus.NOT_FOUND)
++                    } else {
++                        if (planning) journeyCoordinator?.cancelRoute()
++                        if (navigating) stopNavigation()
++                        onHostCommandConsumed(command.id, NativeHostCommandStatus.ACCEPTED)
++                    }
++                }
++                NativeHostCommandKind.NAVIGATE_SAVED -> {
++                    val coordinator = journeyCoordinator
++                    val matches = matchingSavedLabelIndexes(
++                        favorites.map { it.label },
++                        command.query,
++                    )
++                    when {
++                        coordinator == null ->
++                            onHostCommandConsumed(command.id, NativeHostCommandStatus.UNAVAILABLE)
++                        matches.isEmpty() ->
++                            onHostCommandConsumed(command.id, NativeHostCommandStatus.NOT_FOUND)
++                        matches.size > 1 ->
++                            onHostCommandConsumed(command.id, NativeHostCommandStatus.AMBIGUOUS)
++                        gpsSearchPoint == null ->
++                            onHostCommandConsumed(command.id, NativeHostCommandStatus.UNAVAILABLE)
++                        else -> {
++                            val place = favorites[matches.single()]
++                            pendingHostNavigation = command.id
++                            val started = coordinator.selectDestinationAndCalculate(
++                                label = place.label,
++                                point = SearchResponsePoint(place.point.latitude, place.point.longitude),
++                                gpsPoint = gpsSearchPoint,
++                                myLocationLabel = myLocationLabel,
++                                avoidUnpavedRoads = settingsState.values.avoidUnpavedRoads,
++                            )
++                            if (!started) {
++                                pendingHostNavigation = null
++                                onHostCommandConsumed(command.id, NativeHostCommandStatus.FAILED)
++                            }
++                        }
++                    }
++                }
++                NativeHostCommandKind.SEARCH -> {
++                    val query = command.query?.trim().orEmpty()
++                    val coordinator = journeyCoordinator
++                    if (coordinator == null) {
++                        onHostCommandConsumed(command.id, NativeHostCommandStatus.UNAVAILABLE)
++                    } else if (query.isEmpty()) {
++                        onHostCommandConsumed(command.id, NativeHostCommandStatus.FAILED)
++                    } else {
++                        val opened = coordinator.openSearch(gpsSearchPoint != null)
++                        val submitted = coordinator.submitSearch(query, gpsSearchPoint)
++                        onHostCommandConsumed(
++                            command.id,
++                            if (opened && submitted) {
++                                NativeHostCommandStatus.ACCEPTED
++                            } else {
++                                NativeHostCommandStatus.FAILED
++                            },
++                        )
++                    }
++                }
++                NativeHostCommandKind.NEARBY_PARKING,
++                NativeHostCommandKind.NEARBY_CHARGING,
++                -> {
++                    val coordinator = journeyCoordinator
++                    val near = gpsSearchPoint
++                    if (coordinator == null || near == null) {
++                        onHostCommandConsumed(command.id, NativeHostCommandStatus.UNAVAILABLE)
++                    } else {
++                        val category = if (command.kind == NativeHostCommandKind.NEARBY_PARKING) {
++                            NativeSearchNearbyCategory.Parking
++                        } else {
++                            NativeSearchNearbyCategory.Charging
++                        }
++                        val opened = coordinator.openSearch(nearbyEnabled = true)
++                        val submitted = coordinator.submitNearby(category, near)
++                        onHostCommandConsumed(
++                            command.id,
++                            if (opened && submitted) {
++                                NativeHostCommandStatus.ACCEPTED
++                            } else {
++                                NativeHostCommandStatus.FAILED
++                            },
++                        )
++                    }
++                }
++            }
++        }
+         Scaffold(
+             modifier = Modifier
+                 .fillMaxSize()
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/voice/NativeVoiceGateway.kt b/android/app/src/main/kotlin/app/roadstr/feature/voice/NativeVoiceGateway.kt
+index d287203..193f48e 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/voice/NativeVoiceGateway.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/voice/NativeVoiceGateway.kt
+@@ -30,6 +30,15 @@ interface NativeVoiceGateway : Closeable {
+     fun announceStart()
+     fun announceManeuver(instruction: String, distanceMeters: Int, nowMillis: Long, imperial: Boolean = false)
+     fun announceArrival()
++
++    /**
++     * Host speech, such as a message the user asked to hear.
++     * It is ambient: an active navigation maneuver is not interrupted by it,
++     * and a later maneuver takes the audio focus back.
++     * Returns false when nothing was submitted.
++     */
++    fun announceHost(text: String): Boolean = false
++
+     fun setMuted(muted: Boolean)
+     fun stop()
+ }
+diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
+index 67ad68c..0906150 100644
+--- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
++++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
+@@ -37,6 +37,7 @@ import app.roadstr.core.discovery.web.WebDiscoverySettingsCodec
+ import app.roadstr.core.network.RoutingProviderConfigProtocol
+ import app.roadstr.feature.web.WebBrowserHost
+ import app.roadstr.core.network.RoutingProviderConfiguration
++import app.roadstr.feature.home.NativeHostCommandBus
+ import app.roadstr.feature.home.NativeRoadstrShell
+ import app.roadstr.feature.home.NativeShellGpsPhase
+ import app.roadstr.feature.home.NativeShellMode
+@@ -242,6 +243,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
+         NativePersistentRelayConnector(OkHttpRelayConnector())
+     }
+     protected val voiceGateway: NativeRoadTestVoiceGateway get() = runtime.voice
++    protected val hostCommands = NativeHostCommandBus()
+     private val identityGateway by lazy(LazyThreadSafetyMode.NONE) {
+         NativeRoadTestIdentityGateway(applicationContext, storeNames, bunkerRelayConnector)
+             .also { it.openUrl = ::openApprovalPage }
+@@ -463,6 +465,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
+         }
+         val externalDestinationRequest by externalDestinationInbox.requests.collectAsStateWithLifecycle()
+         val speechTranscript by searchSpeechTranscript.collectAsStateWithLifecycle()
++        val hostCommand by hostCommands.pending.collectAsStateWithLifecycle()
+         NativeRoadstrShell(
+             mode = shellMode,
+             maximumScreenBrightness = maximumScreenBrightness,
+@@ -542,6 +545,8 @@ open class NativeRoadTestActivity : ComponentActivity() {
+                 val consumed = externalDestinationInbox.consume(it)
+                 debugDiagnostic("RoadstrDestination", "destination delivered to planner; consumed=$consumed")
+             },
++            hostCommand = hostCommand,
++            onHostCommandConsumed = hostCommands::consume,
+         )
+         // Drawn after the shell, so it sits on top of it.
+         SpeechOverlayHost()
+diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestVoiceGateway.kt b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestVoiceGateway.kt
+index f4b76b2..f783aaa 100644
+--- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestVoiceGateway.kt
++++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestVoiceGateway.kt
+@@ -176,6 +176,15 @@ class NativeRoadTestVoiceGateway(context: Context) : NativeVoiceGateway {
+ 
+     override fun announceArrival() = submitPriority(fixedPhrase(start = false))
+ 
++    override fun announceHost(text: String): Boolean {
++        if (muted) return false
++        if (_state.value.status == NativeVoiceRuntimeStatus.MissingAssets) return false
++        val clean = text.replace(Regex("[\\u0000-\\u001f]"), " ").trim().take(240)
++        if (clean.isEmpty()) return false
++        handle(guidance.submitAmbient(clean, android.os.SystemClock.elapsedRealtime()))
++        return true
++    }
++
+     override fun setMuted(muted: Boolean) {
+         this.muted = muted
+         if (muted) stop()
