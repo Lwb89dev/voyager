@@ -15,7 +15,8 @@ Small patches under `patches/roadstr-native/` provide only:
 1. public/protected embedding hooks for the existing activity and runtime;
 2. inclusion of the production guidance runtime in the Flutter-free source graph;
 3. API visibility adjustments required for reuse;
-4. an optional host-provided screen-brightness ceiling, defaulting to upstream's existing behavior and set to 0.75 by Voyager.
+4. an optional host-provided screen-brightness ceiling, defaulting to upstream's existing behavior and set to 0.75 by Voyager;
+5. an optional host command bus for stop, saved-place navigation, search, and nearby category search, executed by the existing shell coordinator, plus ambient host speech on the existing voice queue.
 
 They do not replace routing, navigation, protocols, search, storage, or feature logic. Any broader modularization should be proposed upstream independently.
 

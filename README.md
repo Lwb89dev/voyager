@@ -7,9 +7,13 @@ telemetry, no proprietary dependencies.
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform: Android](https://img.shields.io/badge/platform-Android-3DDC84.svg)](#requirements)
-[![Built with Flutter](https://img.shields.io/badge/built%20with-Flutter-02569B.svg)](https://flutter.dev)
+[![Built with Kotlin](https://img.shields.io/badge/built%20with-Kotlin%20%2F%20Compose-7F52FF.svg)](docs/BUILDING.md)
 
 ---
+
+## Native app
+
+On `feat/native-kotlin-roadstr-parity` the installed Android app is Kotlin and Jetpack Compose. Roadstr 1.2.3 is compiled in from a pinned commit, not copied into a second navigation stack. Build instructions are in [docs/BUILDING.md](docs/BUILDING.md). The Flutter tree under `lib/` is the 0.2.4 application, kept for the legacy data migration and as the previous behavior. It is not what `android/` packages.
 
 ## What Voyager is
 

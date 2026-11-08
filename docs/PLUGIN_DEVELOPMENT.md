@@ -1,5 +1,51 @@
 # Writing a Voyager plugin
 
+The native app registers Kotlin plugins. The Dart `BasePlugin` notes below
+are the Flutter 0.2.4 contract, kept so the old behavior stays readable.
+
+## Native plugin
+
+Subclass `com.voyager.voyager.core.plugin.VoyagerPlugin` and `register` it
+from `MainActivity` where the other plugins are created.
+
+```kotlin
+class ParkingPlugin : VoyagerPlugin() {
+    override val manifest = PluginManifest(
+        id = "parking",
+        label = R.string.voyager_phone,
+        icon = Icons.Rounded.LocalParking,
+        order = 6,
+    )
+
+    override suspend fun initialize() = Unit
+
+    @Composable
+    override fun FullscreenContent() {
+        Text("Parking")
+    }
+}
+```
+
+`initialize` must not throw out of the plugin. `PluginService` already catches
+failures and marks that plugin `Error` without cancelling the others. The map
+stays up.
+
+Constructors do no I/O. Collect state with `collectAsStateWithLifecycle`.
+Do not start work from `FullscreenContent`.
+
+`drivingPolicy = DrivingPolicy.PARKED_ONLY` keeps the plugin off the dashboard
+while the driving policy is not parked. GPS speed is not treated as proof
+that the car is parked.
+
+`providesOverlay` plus `wantsOverlay` is how a call or the voice card draws
+over the map. The service picks the highest `overlayPriority` that is not
+already the fullscreen plugin.
+
+A plugin that needs navigation, search, or a stop calls the host command bus
+on the activity. It does not start its own router.
+
+## Legacy Flutter plugin
+
 A plugin is one class extending `BasePlugin`, plus one registration line in
 `main.dart`. Nothing else in the app needs to change.
 
