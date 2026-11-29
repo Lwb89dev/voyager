@@ -3,6 +3,11 @@ allprojects {
         exclude(group = "com.google.android.gms")
         exclude(group = "com.google.android.play")
         exclude(group = "com.google.firebase")
+        exclude(group = "com.google.mlkit")
+        exclude(group = "com.google.android.datatransport")
+        exclude(group = "com.google.android.ads")
+        exclude(group = "com.google.ads")
+        exclude(group = "com.google.android.ump")
     }
 }
 

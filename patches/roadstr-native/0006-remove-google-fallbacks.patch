@@ -1,0 +1,83 @@
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPanel.kt b/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPanel.kt
+--- a/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPanel.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPanel.kt
+@@ -1767,8 +1767,6 @@
+     NativeSettingsSearchEngine.Qwant -> "Qwant"
+     NativeSettingsSearchEngine.Brave -> "Brave Search"
+     NativeSettingsSearchEngine.DuckDuckGo -> "DuckDuckGo"
+-    NativeSettingsSearchEngine.Startpage -> "Startpage"
+-    NativeSettingsSearchEngine.Google -> "Google"
+ }
+ 
+ @Composable
+@@ -1777,8 +1775,6 @@
+         NativeSettingsSearchEngine.Qwant -> R.string.native_settings_search_qwant_desc
+         NativeSettingsSearchEngine.Brave -> R.string.native_settings_search_brave_desc
+         NativeSettingsSearchEngine.DuckDuckGo -> R.string.native_settings_search_ddg_desc
+-        NativeSettingsSearchEngine.Startpage -> R.string.native_settings_search_startpage_desc
+-        NativeSettingsSearchEngine.Google -> R.string.native_settings_search_google_desc
+     },
+ )
+ 
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPresentation.kt b/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPresentation.kt
+--- a/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPresentation.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPresentation.kt
+@@ -29,9 +29,7 @@
+ enum class NativeSettingsSearchEngine(val storageValue: String, val displayName: String) {
+     Qwant("qwant", "Qwant"),
+     Brave("brave", "Brave"),
+-    DuckDuckGo("ddg", "DuckDuckGo"),
+-    Startpage("startpage", "Startpage"),
+-    Google("google", "Google");
++    DuckDuckGo("ddg", "DuckDuckGo");
+ 
+     /** The results page of this engine for [query], as Flutter's place panel builds it. */
+     fun searchUrl(query: String): String {
+@@ -40,8 +38,6 @@
+             Qwant -> "https://www.qwant.com/?q=$q"
+             Brave -> "https://search.brave.com/search?q=$q"
+             DuckDuckGo -> "https://duckduckgo.com/?q=$q"
+-            Startpage -> "https://www.startpage.com/search?query=$q"
+-            Google -> "https://www.google.com/search?q=$q"
+         }
+     }
+ 
+diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
+--- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
++++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
+@@ -607,25 +607,24 @@
+     }
+ 
+     /**
+-     * Keeps Roadstr independent from one engine. Android routes this offline-preferred request to
+-     * the configured provider, including the MIT Offline Speech to Text RecognitionService.
++     * Only delegates to the open-source MIT Offline Speech to Text app when installed; never
++     * invokes the generic system recognizer (which on stock Android routes to Google Speech).
+      */
+     private fun launchSystemSpeech() {
+-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
++        val offlineIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
++            .setPackage(OFFLINE_SPEECH_PACKAGE)
+             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, resources.configuration.locales[0].toLanguageTag())
+             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+-        val offlineIntent = Intent(intent).setPackage(OFFLINE_SPEECH_PACKAGE)
+-        val request = if (packageManager.resolveActivity(offlineIntent, PackageManager.MATCH_DEFAULT_ONLY) != null) {
+-            offlineIntent
+-        } else {
+-            intent
+-        }
+-        runCatching { searchSpeechLauncher.launch(request) }
++        if (packageManager.resolveActivity(offlineIntent, PackageManager.MATCH_DEFAULT_ONLY) == null) {
++            Toast.makeText(this, R.string.native_speech_not_downloaded, Toast.LENGTH_LONG).show()
++            return
++        }
++        runCatching { searchSpeechLauncher.launch(offlineIntent) }
+             .onFailure {
+-                Toast.makeText(this, R.string.native_roadtest_no_app, Toast.LENGTH_LONG).show()
++                Toast.makeText(this, R.string.native_speech_not_downloaded, Toast.LENGTH_LONG).show()
+             }
+     }
+ 

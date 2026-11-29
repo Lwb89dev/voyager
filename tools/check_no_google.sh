@@ -26,8 +26,17 @@ echo "Scanning $(basename "$APK") ($(du -h "$APK" | cut -f1))"
 # to be absent.
 patterns=(
   "com/google/android/gms"
-  "com/google/android/play/core"
+  "com/google/android/play"
   "com/google/firebase"
+  "com/google/mlkit"
+  "com/google/android/datatransport"
+  "com/google/android/ads"
+  "com/google/ads"
+  "com/google/android/ump"
+  "maps.googleapis.com"
+  "fonts.googleapis.com"
+  "speech.googleapis.com"
+  "www.google.com/search"
 )
 
 failed=0
