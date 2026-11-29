@@ -32,9 +32,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -85,7 +89,12 @@ fun AutomotiveDashboard(
         .maxByOrNull { it.manifest.overlayPriority }
     val density = LocalDensity.current
     val systemBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
-    val reserved = if (chromeVisible) (if (collapsed) 52.dp else 84.dp) + systemBottom else 0.dp
+    // Measured from the bar itself. A fixed 84 dp was shorter than the bar that
+    // actually landed on screen, so Roadstr's menu, settings and the navigation
+    // summary drew underneath it and could not be tapped. Roadstr adds its own
+    // system-bar padding inside this gap.
+    var chromeHeight by remember(systemBottom) { mutableStateOf(84.dp + systemBottom) }
+    val reserved = if (chromeVisible) chromeHeight + 8.dp else 0.dp
 
     Box(modifier = Modifier.fillMaxSize().background(VoyagerColors.Ground)) {
         Box(modifier = Modifier.fillMaxSize().padding(bottom = reserved)) {
@@ -126,7 +135,11 @@ fun AutomotiveDashboard(
                 onToggleCollapsed = onToggleCollapsed,
                 onSelect = plugins::activate,
                 onOpenSettings = onOpenSettings,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { size ->
+                        chromeHeight = with(density) { size.height.toDp() }
+                    },
             )
         }
     }

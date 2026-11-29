@@ -124,7 +124,7 @@ class MainActivity : NativeRoadTestActivity() {
     }
 
     @Composable
-    override fun RoadstrContent() {
+    override fun RoadstrContent(onHostChromeObscured: (Boolean) -> Unit) {
         val migration by legacyMigrationState.collectAsStateWithLifecycle()
         if (migration.stage != LegacyMigrationUiStage.Ready) {
             VoyagerTheme {
@@ -158,6 +158,8 @@ class MainActivity : NativeRoadTestActivity() {
                 onboardingPreferences.registerOnSharedPreferenceChangeListener(listener)
                 onDispose { onboardingPreferences.unregisterOnSharedPreferenceChangeListener(listener) }
             }
+            var roadstrObscuresChrome by remember { mutableStateOf(false) }
+            LaunchedEffect(roadstrObscuresChrome) { onHostChromeObscured(roadstrObscuresChrome) }
             var settingsOpen by remember { mutableStateOf(false) }
             closeSettings = { settingsOpen = false }
             BackHandler(enabled = settingsOpen) { settingsOpen = false }
@@ -183,7 +185,9 @@ class MainActivity : NativeRoadTestActivity() {
             }
             val plugins = remember {
                 PluginService().apply {
-                    register(NavigationPlugin { super.RoadstrContent() })
+                    register(NavigationPlugin {
+                        super.RoadstrContent(onHostChromeObscured = { roadstrObscuresChrome = it })
+                    })
                     val music = MusicPlugin(this@MainActivity, ::requestAudioPermission)
                     musicPlugin = music
                     register(music)
@@ -308,9 +312,11 @@ class MainActivity : NativeRoadTestActivity() {
             Box(modifier = Modifier.fillMaxSize()) {
                 AutomotiveDashboard(
                     plugins = plugins,
-                    navigationContent = { super.RoadstrContent() },
+                    navigationContent = {
+                        super.RoadstrContent(onHostChromeObscured = { roadstrObscuresChrome = it })
+                    },
                     onOpenSettings = { settingsOpen = true },
-                    chromeVisible = onboardingCompleted,
+                    chromeVisible = onboardingCompleted && !roadstrObscuresChrome,
                     collapsed = chromeCollapsed,
                     onToggleCollapsed = {
                         chromeCollapsed = !chromeCollapsed

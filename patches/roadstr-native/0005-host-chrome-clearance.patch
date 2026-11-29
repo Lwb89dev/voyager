@@ -1,0 +1,101 @@
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
+--- a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
+@@ -405,6 +405,12 @@
+     /** Optional host command. Null leaves the shell exactly as upstream. */
+     hostCommand: NativeHostCommand? = null,
+     onHostCommandConsumed: (Long, NativeHostCommandStatus) -> Unit = { _, _ -> },
++    /**
++     * True while a Roadstr screen owns the frame (settings, search, profile, and
++     * the other full pages). A host chrome bar should step aside for that screen
++     * and come back when it closes. Map sheets and guidance do not set this.
++     */
++    onHostChromeObscured: (Boolean) -> Unit = {},
+ ) {
+     val settingsSession = remember(initialSettings) { NativeSettingsSession(initialSettings) }
+     val settingsState by settingsSession.state.collectAsState()
+@@ -1905,6 +1911,25 @@
+                 )
+             }
+         }
++        val hostChromeObscured = hostChromeIsObscured(
++            browserOpen = browserState.open,
++            journeyVisible = journeyVisible,
++            webPanelVisible = webPanelVisible,
++            historyVisible = historyVisible,
++            savedRoutesVisible = savedRoutesVisible,
++            savedTransitVisible = savedTransitVisible,
++            settingsOpen = settingsState.status != NativeSettingsStatus.Hidden,
++            profileOpen = profileState.status != app.roadstr.feature.profile.NativeProfileStatus.Hidden,
++            savedPlacesOpen = savedPlacesState.status != NativeSavedPlacesStatus.Hidden,
++            activityOpen = activityInboxState.status != app.roadstr.feature.activity.NativeActivityInboxStatus.Hidden,
++            reportOpen = roadEventState.surface != app.roadstr.feature.report.NativeRoadEventSurface.Hidden,
++            wikipediaOpen = wikipediaState.status != app.roadstr.feature.wikipedia.NativeWikipediaStatus.Hidden,
++            searchOpen = searchState.status != NativeSearchUiStatus.Hidden,
++        )
++        LaunchedEffect(hostChromeObscured) { onHostChromeObscured(hostChromeObscured) }
++        DisposableEffect(Unit) {
++            onDispose { onHostChromeObscured(false) }
++        }
+         BackHandler(
+             enabled = (
+                 browserState.open ||
+@@ -4143,3 +4168,36 @@
+     }
+     }
+ }
++
++/**
++ * Full Roadstr pages own the bottom of the screen. Map sheets, the guidance
++ * summary and the home chrome do not: the host keeps its bar and only has to
++ * leave them room.
++ */
++private fun hostChromeIsObscured(
++    browserOpen: Boolean,
++    journeyVisible: Boolean,
++    webPanelVisible: Boolean,
++    historyVisible: Boolean,
++    savedRoutesVisible: Boolean,
++    savedTransitVisible: Boolean,
++    settingsOpen: Boolean,
++    profileOpen: Boolean,
++    savedPlacesOpen: Boolean,
++    activityOpen: Boolean,
++    reportOpen: Boolean,
++    wikipediaOpen: Boolean,
++    searchOpen: Boolean,
++): Boolean = browserOpen ||
++    journeyVisible ||
++    webPanelVisible ||
++    historyVisible ||
++    savedRoutesVisible ||
++    savedTransitVisible ||
++    settingsOpen ||
++    profileOpen ||
++    savedPlacesOpen ||
++    activityOpen ||
++    reportOpen ||
++    wikipediaOpen ||
++    searchOpen
+diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
+--- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
++++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
+@@ -427,7 +427,9 @@
+     protected open val shellMode: NativeShellMode = NativeShellMode.RoadTest
+ 
+     @Composable
+-    protected open fun RoadstrContent() {
++    protected open fun RoadstrContent(
++        onHostChromeObscured: (Boolean) -> Unit = {},
++    ) {
+         // Read once, after the gate has opened: what an import wrote is what the first frame shows.
+         val nostrBridge = remember { buildNostr().also { nostr = it } }
+         val meshBridge = remember { buildMesh(nostrBridge).also { mesh = it } }
+@@ -547,6 +549,7 @@
+             },
+             hostCommand = hostCommand,
+             onHostCommandConsumed = hostCommands::consume,
++            onHostChromeObscured = onHostChromeObscured,
+         )
+         // Drawn after the shell, so it sits on top of it.
+         SpeechOverlayHost()
