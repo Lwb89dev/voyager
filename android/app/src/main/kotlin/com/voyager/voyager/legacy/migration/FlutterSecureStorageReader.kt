@@ -4,7 +4,6 @@ import android.content.Context
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.spec.MGF1ParameterSpec
-import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.IvParameterSpec
@@ -19,8 +18,8 @@ class FlutterSecureStorageReader(context: Context) {
 
     fun read(names: Set<String>): Map<String, String> {
         val wrapped = keys.getString(WRAPPED_AES_KEY, null) ?: throw IllegalStateException("Legacy key is unavailable")
-        val keyAlgorithm = data.getString(KEY_ALGORITHM_MARKER, null)
-        val storageAlgorithm = data.getString(STORAGE_ALGORITHM_MARKER, null)
+        val keyAlgorithm = algorithmMarker(KEY_ALGORITHM_MARKER)
+        val storageAlgorithm = algorithmMarker(STORAGE_ALGORITHM_MARKER)
         val rsaOaep = when (keyAlgorithm) {
             null -> false
             RSA_OAEP -> true
@@ -33,16 +32,21 @@ class FlutterSecureStorageReader(context: Context) {
             AES_CBC -> false
             else -> throw IllegalStateException("Unsupported legacy storage algorithm")
         }
-        val secretKey = unwrapKey(Base64.getDecoder().decode(wrapped), rsaOaep)
+        val secretKey = unwrapKey(LegacySecureStorageFormat.decode(wrapped), rsaOaep)
         return buildMap {
             names.forEach { name ->
                 val preferenceName = "$KEY_PREFIX$name"
                 val encrypted = data.getString(preferenceName, null) ?: return@forEach
-                val plain = decrypt(Base64.getDecoder().decode(encrypted), secretKey, gcm)
+                val plain = decrypt(LegacySecureStorageFormat.decode(encrypted), secretKey, gcm)
                 put(name, String(plain, Charsets.UTF_8))
             }
         }
     }
+
+    private fun algorithmMarker(name: String): String? =
+        LegacySecureStorageFormat.algorithmMarker(name) { store, key ->
+            applicationContext.getSharedPreferences(store, Context.MODE_PRIVATE).getString(key, null)
+        }
 
     private fun unwrapKey(wrapped: ByteArray, oaep: Boolean): SecretKeySpec {
         val alias = applicationContext.packageName + if (oaep) RSA_OAEP_ALIAS else RSA_PKCS1_ALIAS

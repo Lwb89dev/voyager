@@ -2,6 +2,8 @@
 
 Audit date: 2026-10-27. This matrix describes audited source, not completion claims.
 
+Runtime follow-up: the [2026-12-14 emulator audit](EMULATOR_PARITY_AUDIT_2026-12-14.md) compares built Flutter and Kotlin APKs. It found and corrected dashboard/import blockers and records remaining functional and visual differences. The port is not at 1:1 parity.
+
 ## Baselines and status vocabulary
 
 - Voyager baseline: `04a5d669514b39cf5bce943bd51cafe3cad415f6` (`v0.2.4`, Flutter 0.2.4+6).

@@ -124,7 +124,14 @@ class MainActivity : NativeRoadTestActivity() {
     }
 
     @Composable
-    override fun RoadstrContent(onHostChromeObscured: (Boolean) -> Unit) {
+    override fun StartupGate(content: @Composable () -> Unit) {
+        // Own the root composition through the host gate. Roadstr's generated
+        // default-argument content bridge can otherwise bypass the Voyager UI.
+        VoyagerContent()
+    }
+
+    @Composable
+    private fun VoyagerContent() {
         val migration by legacyMigrationState.collectAsStateWithLifecycle()
         if (migration.stage != LegacyMigrationUiStage.Ready) {
             VoyagerTheme {
@@ -159,7 +166,6 @@ class MainActivity : NativeRoadTestActivity() {
                 onDispose { onboardingPreferences.unregisterOnSharedPreferenceChangeListener(listener) }
             }
             var roadstrObscuresChrome by remember { mutableStateOf(false) }
-            LaunchedEffect(roadstrObscuresChrome) { onHostChromeObscured(roadstrObscuresChrome) }
             var settingsOpen by remember { mutableStateOf(false) }
             closeSettings = { settingsOpen = false }
             BackHandler(enabled = settingsOpen) { settingsOpen = false }
