@@ -1,0 +1,137 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!--Transcribed from lib/l10n/voyager_strings.dart; keep both implementations aligned.-->
+    <string name="voyager_ref_retry" formatted="false">"Riprova"</string>
+    <string name="voyager_ref_tagline" formatted="false">"La tua auto, le tue regole."</string>
+    <string name="voyager_ref_welcome_title" formatted="false">"Benvenuto in Voyager"</string>
+    <string name="voyager_ref_welcome_body" formatted="false">"Un cruscotto per l\'auto che risponde a te e a nessun altro. Nessun account, nessuna telemetria, nessun cloud che non hai scelto tu."</string>
+    <string name="voyager_ref_feature_nav_title" formatted="false">"Navigazione"</string>
+    <string name="voyager_ref_feature_nav_body" formatted="false">"Roadstr sotto il cofano: mappe OpenStreetMap, routing OSRM e segnalazioni stradali dalla community via Nostr."</string>
+    <string name="voyager_ref_feature_music_title" formatted="false">"La tua musica"</string>
+    <string name="voyager_ref_feature_music_body" formatted="false">"Riproduce dal tuo server Navidrome o Jellyfin, oppure i file già sul dispositivo. Nessun abbonamento, da nessuna parte."</string>
+    <string name="voyager_ref_feature_voice_title" formatted="false">"Voce offline"</string>
+    <string name="voyager_ref_feature_voice_body" formatted="false">"La voce neurale Kokoro gira sul dispositivo. Le indicazioni vengono lette senza che un solo byte esca dall\'auto."</string>
+    <string name="voyager_ref_feature_weather_title" formatted="false">"Meteo"</string>
+    <string name="voyager_ref_feature_weather_body" formatted="false">"Open-Meteo, gratuito e senza chiave, interrogato con coordinate arrotondate perché nessuno sappia dove stai andando."</string>
+    <string name="voyager_ref_feature_phone_title" formatted="false">"Chiamate e messaggi"</string>
+    <string name="voyager_ref_feature_phone_body" formatted="false">"Chiamate e SMS in arrivo compaiono come schede grandi e leggibili a colpo d\'occhio, senza cercare il telefono."</string>
+    <string name="voyager_ref_perms_title" formatted="false">"Cosa serve a Voyager"</string>
+    <string name="voyager_ref_perms_body" formatted="false">"Ognuno di questi viene richiesto solo quando accendi la funzione che lo usa. Se ne rifiuti uno, il resto dell\'app continua a funzionare."</string>
+    <string name="voyager_ref_perm_location" formatted="false">"Posizione"</string>
+    <string name="voyager_ref_perm_location_why" formatted="false">"Serve per la navigazione e per il meteo locale. Voyager la legge dal servizio di posizione di Android: la libreria di localizzazione di Google Play Services è rimossa dalla build."</string>
+    <string name="voyager_ref_perm_notifications" formatted="false">"Notifiche"</string>
+    <string name="voyager_ref_perm_notifications_why" formatted="false">"Le indicazioni passo-passo e i controlli di riproduzione continuano a schermo spento o con un\'altra app in primo piano."</string>
+    <string name="voyager_ref_perm_phone" formatted="false">"Telefono e messaggi"</string>
+    <string name="voyager_ref_perm_phone_why" formatted="false">"Facoltativo. Permette a Voyager di mostrare chi sta chiamando e leggere un SMS ad alta voce invece di farti prendere il telefono. Niente viene salvato né inviato."</string>
+    <string name="voyager_ref_perm_grant" formatted="false">"Concedi"</string>
+    <string name="voyager_ref_perm_granted" formatted="false">"Concesso"</string>
+    <string name="voyager_ref_perm_open_settings" formatted="false">"Apri le impostazioni"</string>
+    <string name="voyager_ref_perm_blocked" formatted="false">"Android non lo chiederà più: va attivato dalle impostazioni di sistema."</string>
+    <string name="voyager_ref_music_setup_title" formatted="false">"Dov\'è la tua musica?"</string>
+    <string name="voyager_ref_music_setup_body" formatted="false">"Indica a Voyager un server musicale che gestisci tu, oppure salta e riproduci quello che è già sul dispositivo. Puoi cambiarlo dopo nelle Impostazioni."</string>
+    <string name="voyager_ref_voice_setup_title" formatted="false">"Dagli una voce"</string>
+    <string name="voyager_ref_voice_setup_body" formatted="false">"Sono entrambi facoltativi e scaricabili in seguito dalle Impostazioni — salta pure se preferisci farlo con il Wi-Fi."</string>
+    <string name="voyager_ref_use_local_files" formatted="false">"Usa i file su questo dispositivo"</string>
+    <string name="voyager_ref_choose_music_folder" formatted="false">"Scegli la cartella della musica"</string>
+    <string name="voyager_ref_use_this_folder" formatted="false">"Usa questa"</string>
+    <string name="voyager_ref_folder_added" formatted="false">"Aggiunta"</string>
+    <string name="voyager_ref_music_folder" formatted="false">"Cartella musica"</string>
+    <string name="voyager_ref_folder_not_chosen" formatted="false">"Non scelta"</string>
+    <string name="voyager_ref_folder_unreadable" formatted="false">"Questa cartella non è leggibile. Scegline un\'altra, o concedi l\'accesso nelle impostazioni di sistema."</string>
+    <string name="voyager_ref_folder_no_subfolders" formatted="false">"Nessuna sottocartella qui"</string>
+    <string name="voyager_ref_storage_access_why" formatted="false">"Voyager ha bisogno di accedere ai file audio del dispositivo prima di poter elencare le cartelle. Legge solo file musicali, nient\'altro."</string>
+    <string name="voyager_ref_ready_title" formatted="false">"Pronto a partire"</string>
+    <string name="voyager_ref_ready_body" formatted="false">"Fissa il dispositivo dove puoi vederlo senza girare la testa, poi parti. Voyager non ti chiederà altro."</string>
+    <string name="voyager_ref_lets_go" formatted="false">"Partiamo"</string>
+    <string name="voyager_ref_next" formatted="false">"Avanti"</string>
+    <string name="voyager_ref_skip" formatted="false">"Salta"</string>
+    <string name="voyager_ref_disclaimer_title" formatted="false">"Avviso importante"</string>
+    <string name="voyager_ref_disclaimer_accept" formatted="false">"Ho letto e accetto"</string>
+    <string name="voyager_ref_disclaimer_decline" formatted="false">"Chiudi l\'app"</string>
+    <string name="voyager_ref_settings" formatted="false">"Impostazioni"</string>
+    <string name="voyager_ref_section_music" formatted="false">"MUSICA"</string>
+    <string name="voyager_ref_section_voice" formatted="false">"VOCE"</string>
+    <string name="voyager_ref_section_map_theme" formatted="false">"MAPPA E NAVIGAZIONE"</string>
+    <string name="voyager_ref_map_engine" formatted="false">"Motore mappa"</string>
+    <string name="voyager_ref_map_engine_why" formatted="false">"MapLibre: inclinazione e rotazione camera, styling nativo, ricerca per categoria e preferiti, tappe multiple, alternative con esclusione autostrade/pedaggi, trasporto pubblico, navigazione completa con reroute, ZTL, autovelox, parcheggio, segnalazioni, bussola. Disattivato torna al renderer OSM originale."</string>
+    <string name="voyager_ref_speedometer_style" formatted="false">"Stile tachimetro"</string>
+    <string name="voyager_ref_cursor_style" formatted="false">"Icona veicolo"</string>
+    <string name="voyager_ref_show_altitude" formatted="false">"Mostra altitudine"</string>
+    <string name="voyager_ref_show_altitude_why" formatted="false">"Un piccolo indicatore accanto alla bussola, quando il dispositivo può fornirla."</string>
+    <string name="voyager_ref_map_theme" formatted="false">"Tema"</string>
+    <string name="voyager_ref_auto_dark" formatted="false">"Tema scuro automatico"</string>
+    <string name="voyager_ref_auto_dark_why" formatted="false">"Passa alla variante scura del tuo tema tra tramonto e alba, calcolato sul dispositivo dalla tua posizione."</string>
+    <string name="voyager_ref_imperial_units" formatted="false">"Unità imperiali"</string>
+    <string name="voyager_ref_imperial_units_why" formatted="false">"Miglia, mph e °F al posto di chilometri, km/h e °C — per la navigazione e per il meteo. La stessa impostazione usata da Roadstr."</string>
+    <string name="voyager_ref_section_display" formatted="false">"SCHERMO"</string>
+    <string name="voyager_ref_section_phone" formatted="false">"TELEFONO"</string>
+    <string name="voyager_ref_section_info" formatted="false">"INFO"</string>
+    <string name="voyager_ref_music_backend" formatted="false">"Sorgente musicale"</string>
+    <string name="voyager_ref_backend_none" formatted="false">"Solo file del dispositivo"</string>
+    <string name="voyager_ref_server_address" formatted="false">"Indirizzo del server"</string>
+    <string name="voyager_ref_username" formatted="false">"Nome utente"</string>
+    <string name="voyager_ref_password" formatted="false">"Password"</string>
+    <string name="voyager_ref_api_key" formatted="false">"Chiave API"</string>
+    <string name="voyager_ref_user_id" formatted="false">"ID utente"</string>
+    <string name="voyager_ref_test_connection" formatted="false">"Prova la connessione"</string>
+    <string name="voyager_ref_connection_ok" formatted="false">"Connesso"</string>
+    <string name="voyager_ref_save" formatted="false">"Salva"</string>
+    <string name="voyager_ref_cancel" formatted="false">"Annulla"</string>
+    <string name="voyager_ref_podcasts" formatted="false">"Podcast"</string>
+    <string name="voyager_ref_no_subscriptions" formatted="false">"Nessun podcast. Aggiungine uno per nome, o incolla l\'URL di un feed."</string>
+    <string name="voyager_ref_add_podcast" formatted="false">"Aggiungi un podcast"</string>
+    <string name="voyager_ref_search_or_feed_url" formatted="false">"Cerca, o incolla l\'URL di un feed"</string>
+    <string name="voyager_ref_search_action" formatted="false">"Cerca"</string>
+    <string name="voyager_ref_add" formatted="false">"Aggiungi"</string>
+    <string name="voyager_ref_unsubscribe" formatted="false">"Disiscriviti"</string>
+    <string name="voyager_ref_no_episodes" formatted="false">"Nessun episodio"</string>
+    <string name="voyager_ref_browse_library" formatted="false">"Libreria"</string>
+    <string name="voyager_ref_artists" formatted="false">"Artisti"</string>
+    <string name="voyager_ref_albums" formatted="false">"Album"</string>
+    <string name="voyager_ref_songs" formatted="false">"Brani"</string>
+    <string name="voyager_ref_library_empty" formatted="false">"Niente qui"</string>
+    <string name="voyager_ref_play_something" formatted="false">"Metti qualcosa"</string>
+    <string name="voyager_ref_equalizer" formatted="false">"Equalizzatore"</string>
+    <string name="voyager_ref_off" formatted="false">"Spento"</string>
+    <string name="voyager_ref_equalizer_enabled" formatted="false">"Equalizzatore attivo"</string>
+    <string name="voyager_ref_equalizer_enabled_why" formatted="false">"Regola l\'uscita prima che arrivi allo stereo. Spento, l\'audio passa inalterato."</string>
+    <string name="voyager_ref_equalizer_unavailable" formatted="false">"Questo dispositivo non espone un equalizzatore, o non è ancora pronto. Avvia la riproduzione e torna qui."</string>
+    <string name="voyager_ref_spoken_guidance" formatted="false">"Indicazioni vocali"</string>
+    <string name="voyager_ref_spoken_guidance_why" formatted="false">"Kokoro quando è installato un modello vocale, altrimenti eSpeak-NG."</string>
+    <string name="voyager_ref_voice_commands" formatted="false">"Comandi vocali"</string>
+    <string name="voyager_ref_voice_commands_why" formatted="false">"Richiede un modello vocale Vosk. Senza, Voyager parla ma non ascolta."</string>
+    <string name="voyager_ref_not_installed" formatted="false">"Non installato"</string>
+    <string name="voyager_ref_voice_model_download" formatted="false">"Scarica"</string>
+    <string name="voyager_ref_voice_model_downloading" formatted="false">"Download in corso…"</string>
+    <string name="voyager_ref_voice_model_ready" formatted="false">"Installato"</string>
+    <string name="voyager_ref_voice_model_retry" formatted="false">"Riprova"</string>
+    <string name="voyager_ref_voice_model_skip" formatted="false">"Puoi farlo più avanti dalle Impostazioni."</string>
+    <string name="voyager_ref_kokoro_card_title" formatted="false">"Voce neurale (Kokoro)"</string>
+    <string name="voyager_ref_kokoro_card_body" formatted="false">"Una voce naturale per le indicazioni di guida, generata sul dispositivo. Senza, Voyager usa la voce robotica eSpeak-NG."</string>
+    <string name="voyager_ref_kokoro_voice_gender" formatted="false">"Voce"</string>
+    <string name="voyager_ref_kokoro_voice_female" formatted="false">"Femminile"</string>
+    <string name="voyager_ref_kokoro_voice_male" formatted="false">"Maschile"</string>
+    <string name="voyager_ref_kokoro_voice_speed" formatted="false">"Velocità"</string>
+    <string name="voyager_ref_vosk_card_title" formatted="false">"Comandi vocali (Vosk)"</string>
+    <string name="voyager_ref_vosk_card_body" formatted="false">"Scarica il modello vocale offline. Il riconoscimento vero e proprio è ancora in sviluppo — vedi il changelog — quindi Voyager non agisce ancora su quello che sente."</string>
+    <string name="voyager_ref_vosk_unsupported_language" formatted="false">"Nessun modello Vosk compatto per questa lingua, per ora."</string>
+    <string name="voyager_ref_light_theme" formatted="false">"Tema chiaro"</string>
+    <string name="voyager_ref_light_theme_why" formatted="false">"Solo questa schermata — è amministrazione da usare a veicolo fermo, non il cruscotto di guida. Mappa, musica e podcast restano sempre scuri."</string>
+    <string name="voyager_ref_keep_screen_on" formatted="false">"Tieni lo schermo acceso"</string>
+    <string name="voyager_ref_keep_screen_on_why" formatted="false">"Lo schermo non si spegne mentre Voyager è in primo piano. Lascialo attivo quando il dispositivo è alimentato dall\'auto."</string>
+    <string name="voyager_ref_night_dimming" formatted="false">"Riduci luminosità di notte"</string>
+    <string name="voyager_ref_night_dimming_why" formatted="false">"Abbassa la luminosità dopo il tramonto, calcolato sul dispositivo dalla tua posizione: nessuna chiamata di rete."</string>
+    <string name="voyager_ref_wheel_controls" formatted="false">"Comandi al volante"</string>
+    <string name="voyager_ref_wheel_controls_why" formatted="false">"Assegna il bilanciere del volume al volante a brano precedente/successivo. Il volume resta allo stereo dell\'auto."</string>
+    <string name="voyager_ref_show_caller_id" formatted="false">"Mostra chiamate in arrivo"</string>
+    <string name="voyager_ref_read_messages_aloud" formatted="false">"Leggi i messaggi ad alta voce"</string>
+    <string name="voyager_ref_read_messages_aloud_why" formatted="false">"Mittente e testo vengono letti una volta e mai salvati."</string>
+    <string name="voyager_ref_info_version" formatted="false">"Versione"</string>
+    <string name="voyager_ref_info_navigation" formatted="false">"Motore di navigazione"</string>
+    <string name="voyager_ref_info_maps" formatted="false">"Mappe"</string>
+    <string name="voyager_ref_info_weather" formatted="false">"Meteo"</string>
+    <string name="voyager_ref_info_speech" formatted="false">"Voce"</string>
+    <string name="voyager_ref_info_licence" formatted="false">"Licenza"</string>
+    <string name="voyager_ref_info_source" formatted="false">"Codice sorgente"</string>
+    <string name="voyager_ref_support_voyager" formatted="false">"Sostieni Voyager"</string>
+</resources>

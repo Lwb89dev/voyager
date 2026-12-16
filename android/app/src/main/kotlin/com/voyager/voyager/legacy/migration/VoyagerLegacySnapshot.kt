@@ -15,6 +15,14 @@ data class VoyagerLegacySnapshot(
     val remapVolume: Boolean,
     val onboardingCompleted: Boolean,
     val unsupportedData: Set<String>,
+    val musicBackends: List<MusicConfiguration> = emptyList(),
+    val musicFolders: List<String> = emptyList(),
+    val chromeCollapsed: Boolean = false,
+    val lightTheme: Boolean = false,
+    val disclaimerAccepted: Boolean = false,
+    val nativePreferences: Map<String, Any> = emptyMap(),
+    val favorites: List<app.roadstr.feature.saved.NativeSavedPlace> = emptyList(),
+    val identity: LegacyNostrIdentity? = null,
 ) {
     override fun toString(): String =
         "VoyagerLegacySnapshot(podcasts=${podcasts.size}, unsupported=$unsupportedData)"
@@ -26,7 +34,8 @@ object VoyagerLegacySnapshotMapper {
         values.keys.filter { it.startsWith("voyager_") && it !in SUPPORTED_KEYS }
             .forEach { unsupported += "hive:$it" }
         if (values.keys.any { !it.startsWith("voyager_") }) unsupported += "roadstr:profile_pending"
-        val music = musicConfiguration(values, unsupported)
+        val backends = musicConfigurations(values)
+        val music = backends.firstOrNull { com.voyager.voyager.feature.music.MusicConfigurationCodec.complete(it) } ?: MusicConfiguration()
         val podcasts = podcastSubscriptions(values["voyager_podcast_subscriptions"])
         val gains = values["voyager_eq_gains"]?.let { raw ->
             require(raw is List<*> && raw.size <= MAX_EQUALIZER_BANDS) { "Invalid equalizer gains" }
@@ -52,13 +61,17 @@ object VoyagerLegacySnapshotMapper {
             remapVolume = boolean(values, "voyager_remap_volume", false),
             onboardingCompleted = boolean(values, "voyager_onboarding_done", false),
             unsupportedData = unsupported,
+            musicBackends = backends,
+            musicFolders = folders(values),
+            chromeCollapsed = boolean(values, "voyager_chrome_collapsed", false),
+            lightTheme = boolean(values, "voyager_light_theme", false),
+            disclaimerAccepted = boolean(values, "voyager_disclaimer_v1", false),
+            nativePreferences = LegacyUiPreferences.map(values),
+            favorites = favorites(values["favorites"]),
         )
     }
 
-    private fun musicConfiguration(
-        values: Map<String, Any?>,
-        unsupported: MutableSet<String>,
-    ): MusicConfiguration {
+    private fun musicConfigurations(values: Map<String, Any?>): List<MusicConfiguration> {
         val navidrome = MusicConfiguration(
             backend = MusicBackend.NAVIDROME,
             endpoint = optionalString(values, "voyager_navidrome_endpoint").orEmpty(),
@@ -71,23 +84,26 @@ object VoyagerLegacySnapshotMapper {
             password = optionalString(values, "voyager_jellyfin_api_key").orEmpty(),
             userId = optionalString(values, "voyager_jellyfin_user_id").orEmpty(),
         )
-        val navComplete = navidrome.endpoint.isNotBlank() && navidrome.username.isNotBlank() && navidrome.password.isNotBlank()
-        val jellyComplete = jellyfin.endpoint.isNotBlank() && jellyfin.password.isNotBlank() && jellyfin.userId.isNotBlank()
-        val navPresent = listOf(navidrome.endpoint, navidrome.username, navidrome.password).any(String::isNotBlank)
-        val jellyPresent = listOf(jellyfin.endpoint, jellyfin.password, jellyfin.userId).any(String::isNotBlank)
-        if (navPresent && jellyPresent) unsupported += "music:secondary_backend"
-        val selected = when {
-            navComplete -> navidrome
-            jellyComplete -> jellyfin
-            navPresent -> navidrome.copy(backend = MusicBackend.LOCAL)
-            jellyPresent -> jellyfin.copy(backend = MusicBackend.LOCAL)
-            else -> MusicConfiguration()
+        return listOf(navidrome, jellyfin).map { configuration ->
+            if (com.voyager.voyager.feature.music.MusicConfigurationCodec.complete(configuration)) {
+                configuration.copy(endpoint = ServerUrlPolicy.requireAllowed(configuration.endpoint, allowLanHttp = true).toString())
+            } else configuration
         }
-        if (selected.backend != MusicBackend.LOCAL) {
-            val endpoint = ServerUrlPolicy.requireAllowed(selected.endpoint, allowLanHttp = true).toString()
-            return selected.copy(endpoint = endpoint)
-        }
-        return selected
+    }
+
+    private fun folders(values: Map<String, Any?>): List<String> {
+        val raw = values["voyager_music_folders"] ?: values["voyager_music_folder"]?.let { listOf(it) } ?: return emptyList()
+        require(raw is List<*> && raw.size <= 100) { "Invalid music folders" }
+        return raw.map { path ->
+            require(path is String && path.length <= 2048 && path.startsWith("/") && '\u0000' !in path && ".." !in path.split('/')) { "Invalid music folder" }
+            path.trimEnd('/')
+        }.filter(String::isNotEmpty).distinct()
+    }
+
+    private fun favorites(raw: Any?): List<app.roadstr.feature.saved.NativeSavedPlace> {
+        if (raw == null) return emptyList()
+        require(raw is List<*> && raw.size <= 1000 && raw.all { it is String }) { "Invalid saved places" }
+        return app.roadstr.feature.saved.NativeSavedPlacesProtocol.decodeStoredFavorites(org.json.JSONArray(raw).toString())
     }
 
     private fun podcastSubscriptions(raw: Any?): List<PodcastSubscription> {
@@ -121,6 +137,10 @@ object VoyagerLegacySnapshotMapper {
     private const val MAX_PODCASTS = 500
     private val SUPPORTED_KEYS = setOf(
         "voyager_disclaimer_v1",
+        "voyager_chrome_collapsed",
+        "voyager_light_theme",
+        "voyager_music_folder",
+        "voyager_music_folders",
         "voyager_eq_enabled",
         "voyager_eq_gains",
         "voyager_eq_preset",

@@ -1,5 +1,7 @@
 package com.voyager.voyager.feature.phone
 
+import android.Manifest
+import androidx.core.content.ContextCompat
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -18,11 +20,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 object PhoneCapability {
-    fun available(hasTelephony: Boolean, inCallServiceDeclared: Boolean): Boolean =
-        hasTelephony && inCallServiceDeclared
+    fun available(hasTelephony: Boolean, inCallServiceDeclared: Boolean, permissionGranted: Boolean): Boolean =
+        hasTelephony && inCallServiceDeclared && permissionGranted
 }
 
-class PhonePlugin(context: Context) : VoyagerPlugin() {
+class PhonePlugin(private val context: Context) : VoyagerPlugin() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _available = MutableStateFlow(
         PhoneCapability.available(
@@ -34,6 +36,7 @@ class PhonePlugin(context: Context) : VoyagerPlugin() {
                 )
                 true
             }.getOrDefault(false),
+            permissionGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED,
         ),
     )
     override val available: StateFlow<Boolean> = _available
@@ -44,6 +47,8 @@ class PhonePlugin(context: Context) : VoyagerPlugin() {
     val messageConsent: StateFlow<Boolean> = MessagePreviewHub.consent
     val messageAccess: StateFlow<Boolean> = MessagePreviewHub.connected
     private val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val phone = VoyagerPhoneListener(context.applicationContext)
+    private val sms = VoyagerSmsListener(context.applicationContext)
     private var latestSeen: MessagePreview? = null
     private val _unseenMessage = MutableStateFlow(false)
 
@@ -57,7 +62,7 @@ class PhonePlugin(context: Context) : VoyagerPlugin() {
     )
 
     override suspend fun initialize() {
-        MessagePreviewHub.setConsent(preferences.getBoolean(PREF_MESSAGE_PREVIEWS, false))
+        refreshAvailability()
         scope.launch {
             state.collect { refreshOverlay() }
         }
@@ -75,9 +80,21 @@ class PhonePlugin(context: Context) : VoyagerPlugin() {
         }
     }
 
+    fun refreshAvailability() {
+        phone.refresh()
+        sms.refresh()
+        val hasCalls = PhoneCapability.available(
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY),
+            runCatching { context.packageManager.getServiceInfo(ComponentName(context, VoyagerInCallService::class.java), 0); true }.getOrDefault(false),
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED,
+        )
+        _available.value = hasCalls || sms.permitted()
+        MessagePreviewHub.setConsent(preferences.getBoolean(PREF_MESSAGE_PREVIEWS, false) || sms.permitted())
+    }
+
     fun setMessagePreviewsEnabled(enabled: Boolean) {
         preferences.edit().putBoolean(PREF_MESSAGE_PREVIEWS, enabled).apply()
-        MessagePreviewHub.setConsent(enabled)
+        MessagePreviewHub.setConsent(enabled || sms.permitted())
         if (!enabled) {
             _unseenMessage.value = false
             latestSeen = null
@@ -89,8 +106,8 @@ class PhonePlugin(context: Context) : VoyagerPlugin() {
 
     fun readAloudText(): String? = MessagePreviewHub.readAloudText()
 
-    fun answer(): Boolean = CallStateBus.answer()
-    fun reject(): Boolean = CallStateBus.reject()
+    fun answer(): Boolean = CallStateBus.answer() || phone.answer()
+    fun reject(): Boolean = CallStateBus.reject() || phone.reject()
 
     @Composable
     override fun FullscreenContent() = PhoneScreen(this)
@@ -105,12 +122,14 @@ class PhonePlugin(context: Context) : VoyagerPlugin() {
     }
 
     override fun close() {
+        phone.close()
+        sms.close()
         MessagePreviewHub.clear()
         scope.cancel()
     }
 
     private fun refreshOverlay() {
-        _wantsOverlay.value = state.value != null || (_unseenMessage.value && messages.value.isNotEmpty())
+        _wantsOverlay.value = state.value != null
     }
 
     companion object {

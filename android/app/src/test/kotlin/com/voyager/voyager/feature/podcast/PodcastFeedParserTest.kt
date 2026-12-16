@@ -82,6 +82,25 @@ class PodcastFeedParserTest {
     }
 
     @Test
+    fun doctypeIsRejectedWithUtf16EncodingToo() {
+        val xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><!DOCTYPE rss [<!ENTITY x \"expanded\">]><rss><channel><title>&x;</title></channel></rss>"
+        val error = runCatching { parser.parse(xml.toByteArray(Charsets.UTF_16)) }.exceptionOrNull()
+        assertTrue(error is org.xml.sax.SAXException)
+    }
+
+    @Test
+    fun normalUtf16AndMixedTitleContentRemainReadable() {
+        val xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?><rss><channel><title>Before <b>middle</b> after</title></channel></rss>"
+        assertEquals("Before middle after", parser.parse(xml.toByteArray(Charsets.UTF_16)).title)
+    }
+
+    @Test
+    fun excessiveDepthIsRejectedBeforeBuildingAnUnboundedTree() {
+        val xml = "<rss><channel>" + "<nested>".repeat(65) + "</nested>".repeat(65) + "</channel></rss>"
+        assertTrue(runCatching { parser.parse(xml.toByteArray()) }.exceptionOrNull() is org.xml.sax.SAXException)
+    }
+
+    @Test
     fun insecurePublicAudioAndInvalidMetadataAreHandledConservatively() {
         val feed = parser.parse(
             """

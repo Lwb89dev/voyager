@@ -112,9 +112,6 @@ fun MusicScreen(plugin: MusicPlugin) {
         ) {
             MusicLibraryBrowser(
                 plugin = plugin,
-                state = state,
-                playback = playback,
-                parked = parked,
                 onClose = { browserOpen = false },
             )
         }
@@ -181,6 +178,8 @@ private fun MusicProgress(playback: PlaybackSnapshot, modifier: Modifier = Modif
         modifier = modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
         color = VoyagerColors.AccentMid,
         trackColor = VoyagerColors.SurfaceRaised,
+        gapSize = 0.dp,
+        drawStopIndicator = {},
     )
 }
 
@@ -297,7 +296,7 @@ private fun EmptyMusicState(
             Text(
                 text = if (state.albums.isEmpty()) stringResource(R.string.voyager_no_music_found) else stringResource(R.string.voyager_albums_available, state.albums.size),
                 color = VoyagerColors.TextSecondary,
-                fontSize = 20.sp,
+                fontSize = 20.sp, lineHeight = 28.57.sp,
                 textAlign = TextAlign.Center,
             )
             if (state.error != null) {
@@ -320,128 +319,24 @@ private fun EmptyMusicState(
                 modifier = Modifier.padding(top = 24.dp),
                 contentPadding = PaddingValues(horizontal = 40.dp, vertical = 26.dp),
                 shape = RoundedCornerShape(14.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(contentColor = androidx.compose.ui.graphics.Color.White),
             ) {
                 Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(32.dp))
-                Text(stringResource(R.string.voyager_play_something), modifier = Modifier.padding(start = 12.dp), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.voyager_play_something), modifier = Modifier.padding(start = 8.dp), fontSize = 28.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold)
             }
             OutlinedButton(
                 onClick = onBrowse,
                 enabled = state.albums.isNotEmpty(),
                 modifier = Modifier.padding(top = 16.dp),
                 contentPadding = PaddingValues(horizontal = 32.dp, vertical = 18.dp),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(100.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, VoyagerColors.Border),
+                colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = VoyagerColors.TextPrimary),
             ) {
                 Icon(Icons.Rounded.LibraryMusic, contentDescription = null, modifier = Modifier.size(26.dp))
-                Text(stringResource(R.string.voyager_browse_library), modifier = Modifier.padding(start = 12.dp), fontSize = 20.sp)
+                Text(stringResource(R.string.voyager_browse_library), modifier = Modifier.padding(start = 8.dp), fontSize = 20.sp, lineHeight = 28.57.sp)
             }
             if (state.loading) CircularProgressIndicator(modifier = Modifier.padding(top = 24.dp))
         }
-    }
-}
-
-@Composable
-private fun MusicLibraryBrowser(
-    plugin: MusicPlugin,
-    state: MusicUiState,
-    playback: PlaybackSnapshot,
-    parked: Boolean,
-    onClose: () -> Unit,
-) {
-    var query by rememberSaveable { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-    Column(modifier = Modifier.fillMaxSize().background(VoyagerColors.Ground).statusBarsPadding()) {
-        Row(modifier = Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.voyager_back), tint = VoyagerColors.TextPrimary)
-            }
-            Text(stringResource(R.string.voyager_browse_library), modifier = Modifier.weight(1f), color = VoyagerColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            IconButton(onClick = plugin::cycleRepeat) {
-                Icon(
-                    imageVector = if (playback.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                    contentDescription = stringResource(R.string.voyager_repeat),
-                    tint = if (playback.repeatMode == androidx.media3.common.Player.REPEAT_MODE_OFF) VoyagerColors.TextSecondary else VoyagerColors.AccentLight,
-                )
-            }
-            IconButton(onClick = { scope.launch { plugin.reload() } }, enabled = !state.loading) {
-                Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.voyager_refresh), tint = VoyagerColors.TextPrimary)
-            }
-        }
-        if (parked) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = {
-                    query = it
-                    plugin.search(it)
-                },
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                singleLine = true,
-                label = { Text(stringResource(R.string.voyager_search_music)) },
-            )
-        }
-        if (state.loading) CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally).padding(12.dp))
-        val results = state.searchResults
-        LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (results != null) {
-                items(results, key = { "${it.source}:${it.id}" }) { track ->
-                    BrowserTrackRow(track = track, onClick = {
-                        plugin.playTrack(track)
-                        onClose()
-                    })
-                }
-            } else {
-                items(state.albums, key = { "${it.source}:${it.id}" }) { album ->
-                    BrowserAlbumRow(album = album, onClick = {
-                        plugin.playAlbum(album.id)
-                        onClose()
-                    })
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BrowserAlbumRow(album: MusicAlbum, onClick: () -> Unit) {
-    BrowserRow(
-        icon = { Icon(Icons.Rounded.Album, contentDescription = null, tint = VoyagerColors.AccentLight, modifier = Modifier.size(24.dp)) },
-        title = album.name,
-        subtitle = album.artist.ifBlank { null },
-        onClick = onClick,
-        trailing = {
-            IconButton(onClick = onClick) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.voyager_play), tint = VoyagerColors.AccentLight, modifier = Modifier.size(30.dp))
-            }
-        },
-    )
-}
-
-@Composable
-private fun BrowserTrackRow(track: MusicTrack, onClick: () -> Unit) {
-    BrowserRow(
-        icon = { Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = VoyagerColors.AccentLight, modifier = Modifier.size(24.dp)) },
-        title = track.title,
-        subtitle = track.artist.ifBlank { null },
-        onClick = onClick,
-    )
-}
-
-@Composable
-private fun BrowserRow(
-    icon: @Composable () -> Unit,
-    title: String,
-    subtitle: String?,
-    onClick: () -> Unit,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        icon()
-        Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(title, color = VoyagerColors.TextPrimary, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, color = VoyagerColors.TextSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        trailing?.invoke()
     }
 }

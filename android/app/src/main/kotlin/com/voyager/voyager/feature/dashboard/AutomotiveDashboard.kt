@@ -36,6 +36,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.voyager.voyager.core.ui.VoyagerInputBarrier
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
@@ -63,9 +66,13 @@ fun AutomotiveDashboard(
     navigationContent: @Composable () -> Unit,
     onOpenSettings: (() -> Unit)?,
     chromeVisible: Boolean,
+    contentObscured: Boolean = false,
+    settingsBridge: app.roadstr.feature.home.NativeHostSettingsBridge? = null,
     collapsed: Boolean,
     onToggleCollapsed: () -> Unit,
 ) {
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val activeId by plugins.activeId.collectAsStateWithLifecycle()
     val drivingState by plugins.drivingState.collectAsStateWithLifecycle()
     val states = plugins.registered.associate { plugin ->
@@ -89,20 +96,22 @@ fun AutomotiveDashboard(
         .maxByOrNull { it.manifest.overlayPriority }
     val density = LocalDensity.current
     val systemBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
-    // Measured from the bar itself. A fixed 84 dp was shorter than the bar that
-    // actually landed on screen, so Roadstr's menu, settings and the navigation
-    // summary drew underneath it and could not be tapped. Roadstr adds its own
-    // system-bar padding inside this gap.
-    var chromeHeight by remember(systemBottom) { mutableStateOf(84.dp + systemBottom) }
-    val reserved = if (chromeVisible) chromeHeight + 8.dp else 0.dp
+    val reserved = if (chromeVisible) (if (collapsed) 52.dp else 84.dp) + systemBottom else 0.dp
 
-    Box(modifier = Modifier.fillMaxSize().background(VoyagerColors.Ground)) {
-        Box(modifier = Modifier.fillMaxSize().padding(bottom = reserved)) {
+    Box(modifier = Modifier.fillMaxSize().imePadding().background(VoyagerColors.Ground)
+        .then(if (contentObscured) Modifier.clearAndSetSemantics {} else Modifier)) {
+        Box(Modifier.fillMaxSize().then(if (active != null && active.manifest.id != NavigationPlugin.ID) Modifier.clearAndSetSemantics {} else Modifier)) {
+        androidx.compose.runtime.CompositionLocalProvider(app.roadstr.feature.home.LocalNativeHostBottomInset provides reserved,
+            app.roadstr.feature.home.LocalNativeHostOwnsSystemBars provides true,
+            app.roadstr.feature.home.LocalNativeHostPageCovered provides (contentObscured || (active != null && active.manifest.id != NavigationPlugin.ID)),
+            app.roadstr.feature.home.LocalNativeHostVoyagerSkin provides true,
+            app.roadstr.feature.home.LocalNativeHostSettingsBridge provides settingsBridge) {
             navigationContent()
+        }
         }
 
         if (chromeVisible && active != null && active.manifest.id != NavigationPlugin.ID) {
-            Box(
+            VoyagerInputBarrier(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(VoyagerColors.Ground)
@@ -133,13 +142,10 @@ fun AutomotiveDashboard(
                 drivingState = drivingState,
                 collapsed = collapsed,
                 onToggleCollapsed = onToggleCollapsed,
-                onSelect = plugins::activate,
+                onSelect = { id -> focusManager.clearFocus(); keyboard?.hide(); plugins.activate(id) },
                 onOpenSettings = onOpenSettings,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .onSizeChanged { size ->
-                        chromeHeight = with(density) { size.height.toDp() }
-                    },
             )
         }
     }

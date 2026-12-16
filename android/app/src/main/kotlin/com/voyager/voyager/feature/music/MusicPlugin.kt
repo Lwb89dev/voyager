@@ -93,6 +93,22 @@ class MusicPlugin(
 
     fun playTrack(track: MusicTrack) = scope.launch { playback.play(listOf(track)) }
 
+    suspend fun artists(): List<MusicArtist> = withContext(Dispatchers.IO) { library?.artists().orEmpty() }
+    suspend fun albumsOfArtist(id: String): List<MusicAlbum> = withContext(Dispatchers.IO) { library?.albumsOfArtist(id).orEmpty() }
+    suspend fun allTracks(): List<MusicTrack> = withContext(Dispatchers.IO) { library?.allTracks().orEmpty() }
+    suspend fun albumTracks(id: String): List<MusicTrack> = withContext(Dispatchers.IO) { library?.albumTracks(id).orEmpty() }
+
+    fun playAlbumFrom(album: MusicAlbum, track: MusicTrack) = scope.launch {
+        try {
+            val tracks = albumTracks(album.id)
+            val index = tracks.indexOfFirst { it.id == track.id && it.source == track.source }
+            if (index >= 0) playback.play(tracks, startIndex = index)
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            _state.value = _state.value.copy(error = "Album could not be loaded")
+        }
+    }
+
     fun shuffle() = scope.launch {
         _state.value = _state.value.copy(loading = true, error = null)
         try {

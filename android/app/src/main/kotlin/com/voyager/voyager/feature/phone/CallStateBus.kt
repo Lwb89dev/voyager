@@ -7,9 +7,11 @@ import kotlinx.coroutines.flow.StateFlow
 data class CallInfo(
     val number: String,
     val ringing: Boolean,
+    val displayName: String? = null,
 )
 
 object CallStateBus {
+    private var external: CallInfo? = null
     private val calls = linkedMapOf<Call, Call.Callback>()
     private val _state = MutableStateFlow<CallInfo?>(null)
     val state: StateFlow<CallInfo?> = _state
@@ -40,6 +42,9 @@ object CallStateBus {
         refresh()
     }
 
+    @Synchronized
+    fun setExternal(info: CallInfo?) { external = info; refresh() }
+
     fun answer(): Boolean {
         val call = synchronized(this) {
             calls.keys.lastOrNull { it.details.state == Call.STATE_RINGING }
@@ -63,8 +68,9 @@ object CallStateBus {
             CallInfo(
                 number = it.details.handle?.schemeSpecificPart.orEmpty(),
                 ringing = it.details.state == Call.STATE_RINGING,
+                displayName = it.details.callerDisplayName?.toString()?.takeIf(String::isNotBlank),
             )
-        }
+        } ?: external
     }
 
     private fun currentCall(): Call? = calls.keys.lastOrNull { it.details.state != Call.STATE_DISCONNECTED }

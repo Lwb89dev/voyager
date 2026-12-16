@@ -3,6 +3,10 @@ package com.voyager.voyager.feature.podcast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,7 +83,7 @@ fun PodcastScreen(plugin: PodcastPlugin) {
         state = state,
         playback = playback,
         onOpen = plugin::open,
-        onAdd = { addOpen = true },
+        onAdd = { plugin.beginAdd(); addOpen = true },
         onPrevious = plugin::previous,
         onPlayPause = plugin::playPause,
         onNext = plugin::next,
@@ -92,10 +96,9 @@ fun PodcastScreen(plugin: PodcastPlugin) {
         ) {
             AddPodcastScreen(
                 state = state,
-                onSubmit = plugin::submit,
+                onSubmit = { query -> plugin.submit(query) { addOpen = false } },
                 onSubscribe = {
-                    plugin.subscribe(it)
-                    addOpen = false
+                    plugin.subscribe(it) { addOpen = false }
                 },
                 onClose = { addOpen = false },
             )
@@ -109,10 +112,7 @@ fun PodcastScreen(plugin: PodcastPlugin) {
             PodcastEpisodesScreen(
                 state = state,
                 podcast = selected,
-                onPlay = {
-                    plugin.play(it)
-                    plugin.closeEpisodes()
-                },
+                onPlay = plugin::play,
                 onUnsubscribe = { plugin.unsubscribe(selected.feedUrl) },
                 onClose = plugin::closeEpisodes,
             )
@@ -154,7 +154,9 @@ private fun PodcastSubscriptionsScreen(
                 OutlinedButton(
                     onClick = onAdd,
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(100.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, VoyagerColors.Border),
+                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = VoyagerColors.TextPrimary),
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null)
                     Text(stringResource(R.string.voyager_add_podcast), modifier = Modifier.padding(start = 8.dp))
@@ -238,6 +240,8 @@ private fun PodcastNowPlayingBar(
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(6.dp).clip(RoundedCornerShape(4.dp)),
             color = VoyagerColors.AccentMid,
             trackColor = VoyagerColors.SurfaceRaised,
+            gapSize = 0.dp,
+            drawStopIndicator = {},
         )
     }
     Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(VoyagerColors.Border))
@@ -266,7 +270,7 @@ private fun AddPodcastScreen(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val byUrl = query.trim().startsWith("https://") || query.trim().startsWith("http://")
-    Column(modifier = Modifier.fillMaxSize().background(VoyagerColors.Ground).statusBarsPadding()) {
+    Column(modifier = Modifier.fillMaxSize().background(VoyagerColors.Ground).statusBarsPadding().navigationBarsPadding()) {
         PodcastTopBar(title = stringResource(R.string.voyager_add_podcast), onClose = onClose)
         Row(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             TextField(
@@ -274,6 +278,8 @@ private fun AddPodcastScreen(
                 onValueChange = { query = it },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSubmit(query) }),
                 shape = RoundedCornerShape(12.dp),
                 placeholder = { Text(stringResource(R.string.voyager_search_or_feed_url)) },
                 colors = TextFieldDefaults.colors(
@@ -288,10 +294,11 @@ private fun AddPodcastScreen(
             Button(
                 onClick = {
                     onSubmit(query)
-                    if (byUrl) onClose()
                 },
-                enabled = query.isNotBlank() && !state.loading,
+                enabled = !state.loading,
                 modifier = Modifier.padding(start = 12.dp),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(vertical = 16.dp, horizontal = 24.dp),
             ) {
                 Text(stringResource(if (byUrl) R.string.voyager_add else R.string.voyager_search))
             }
@@ -320,7 +327,7 @@ private fun PodcastEpisodesScreen(
     onUnsubscribe: () -> Unit,
     onClose: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize().background(VoyagerColors.Ground).statusBarsPadding()) {
+    Column(modifier = Modifier.fillMaxSize().background(VoyagerColors.Ground).statusBarsPadding().navigationBarsPadding()) {
         PodcastTopBar(
             title = podcast.title,
             onClose = onClose,
@@ -352,13 +359,7 @@ private fun PodcastEpisodesScreen(
 
 @Composable
 private fun PodcastTopBar(title: String, onClose: () -> Unit, action: (@Composable () -> Unit)? = null) {
-    Row(modifier = Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onClose) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.voyager_back), tint = VoyagerColors.TextPrimary)
-        }
-        Text(title, modifier = Modifier.weight(1f), color = VoyagerColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        action?.invoke()
-    }
+    com.voyager.voyager.core.ui.VoyagerAppBar(title, onClose) { action?.invoke() }
 }
 
 @Composable
@@ -371,8 +372,14 @@ private fun PodcastEpisodeRow(episode: PodcastEpisode, onClick: () -> Unit) {
         Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
             Text(episode.title, color = VoyagerColors.TextPrimary, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val details = buildList {
-                episode.publishedEpochMs?.let { add(DateFormat.getDateInstance().format(Date(it))) }
-                if (episode.durationMs > 0) add("${episode.durationMs / 60_000} min")
+                episode.publishedEpochMs?.let {
+                    val date = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                    add("${date.dayOfMonth}/${date.monthValue}/${date.year}")
+                }
+                if (episode.durationMs > 0) {
+                    val minutes = episode.durationMs / 60_000
+                    add(if (minutes >= 60) "${minutes / 60} h ${minutes % 60} min" else "$minutes min")
+                }
             }.joinToString(" · ")
             if (details.isNotEmpty()) Text(details, modifier = Modifier.padding(top = 2.dp), color = VoyagerColors.TextSecondary, fontSize = 13.sp)
         }

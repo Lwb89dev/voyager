@@ -2,6 +2,8 @@ package com.voyager.voyager.feature.music
 
 enum class MusicSource { LOCAL, NAVIDROME, JELLYFIN, PODCAST }
 
+data class MusicArtist(val id: String, val name: String)
+
 data class MusicTrack(
     val id: String,
     val source: MusicSource,

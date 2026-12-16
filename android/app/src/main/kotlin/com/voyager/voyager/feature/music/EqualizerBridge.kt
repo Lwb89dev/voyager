@@ -10,6 +10,10 @@ data class EqualizerSettings(
 )
 
 object EqualizerBridge {
+    data class Capabilities(val frequencies: List<Double>, val minimumDb: Double, val maximumDb: Double)
+    private val _capabilities = MutableStateFlow<Capabilities?>(null)
+    val capabilities: StateFlow<Capabilities?> = _capabilities
+    fun publishCapabilities(value: Capabilities?) { _capabilities.value = value }
     private val _settings = MutableStateFlow(EqualizerSettings())
     val settings: StateFlow<EqualizerSettings> = _settings
 

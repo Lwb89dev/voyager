@@ -5,6 +5,11 @@ interface MusicLibrary {
     suspend fun albumTracks(id: String): List<MusicTrack>
     suspend fun randomTracks(): List<MusicTrack>
     suspend fun search(query: String): List<MusicTrack>
+    suspend fun artists(): List<MusicArtist> = albums().map { it.artist }.filter(String::isNotBlank)
+        .distinctBy { it.lowercase(java.util.Locale.ROOT) }.sortedBy { it.lowercase(java.util.Locale.ROOT) }
+        .map { MusicArtist(it, it) }
+    suspend fun albumsOfArtist(id: String): List<MusicAlbum> = albums().filter { it.artist.equals(id, ignoreCase = true) }
+    suspend fun allTracks(): List<MusicTrack> = albums().flatMap { albumTracks(it.id) }
     suspend fun playlists(): List<MusicPlaylist> = emptyList()
     suspend fun playlistTracks(id: String): List<MusicTrack> = emptyList()
 }
@@ -14,6 +19,8 @@ class LocalMusicLibrary(private val repository: MediaStoreAudioRepository) : Mus
 
     override suspend fun albumTracks(id: String): List<MusicTrack> = repository.tracks()
         .filter { "${it.album}|${it.artist}" == id }
+
+    override suspend fun allTracks(): List<MusicTrack> = repository.tracks()
 
     override suspend fun randomTracks(): List<MusicTrack> = repository.tracks().shuffled().take(50)
 
@@ -29,7 +36,7 @@ class LocalMusicLibrary(private val repository: MediaStoreAudioRepository) : Mus
 }
 
 class NavidromeMusicLibrary(private val client: NavidromeClient) : MusicLibrary {
-    override suspend fun albums() = client.recentAlbums()
+    override suspend fun albums() = (client.starredAlbums() + client.recentAlbums()).distinctBy { it.id }
     override suspend fun albumTracks(id: String) = client.albumTracks(id)
     override suspend fun randomTracks() = client.randomTracks()
     override suspend fun search(query: String) = client.search(query)
@@ -38,7 +45,7 @@ class NavidromeMusicLibrary(private val client: NavidromeClient) : MusicLibrary 
 }
 
 class JellyfinMusicLibrary(private val client: JellyfinClient) : MusicLibrary {
-    override suspend fun albums() = client.recentAlbums()
+    override suspend fun albums() = (client.favouriteAlbums() + client.recentAlbums()).distinctBy { it.id }
     override suspend fun albumTracks(id: String) = client.albumTracks(id)
     override suspend fun randomTracks() = client.randomTracks()
     override suspend fun search(query: String) = client.search(query)

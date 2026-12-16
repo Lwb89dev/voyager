@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voyager_route_remove_stop">Remove stop</string>
+    <string name="voyager_route_reorder_stop">Reorder stop</string>
+</resources>

@@ -74,6 +74,8 @@ class MainActivity : NativeRoadTestActivity() {
     override val storeNames: NativeLiveStoreNames = NativeLiveStoreNames(NativeLiveStoreNames.LIVE)
     override val shellMode: NativeShellMode = NativeShellMode.App
     override val maximumScreenBrightness: Double = 0.75
+    override val voyagerMapParity: Boolean = true
+    override val allowLocalIdentity: Boolean = true
 
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -146,7 +148,13 @@ class MainActivity : NativeRoadTestActivity() {
             }
             return
         }
-        VoyagerTheme {
+        val voyagerPreferences = remember { com.voyager.voyager.core.storage.VoyagerPreferences(this@MainActivity) }
+        val preferencesState by voyagerPreferences.state.collectAsStateWithLifecycle()
+        val hostSettingsBridge = remember { app.roadstr.feature.home.NativeHostSettingsBridge() }
+        val voskAssets = remember { com.voyager.voyager.feature.voice.VoskAssets(this@MainActivity) }
+        DisposableEffect(voskAssets) { onDispose(voskAssets::close) }
+        DisposableEffect(voyagerPreferences) { onDispose(voyagerPreferences::close) }
+        VoyagerTheme(imperial = preferencesState.native.imperialUnits) {
             val ui = remember { AutomotiveUiController(this@MainActivity) }
             val driving = remember { DrivingPolicyController() }
             val uiState by ui.state.collectAsStateWithLifecycle()
@@ -154,12 +162,12 @@ class MainActivity : NativeRoadTestActivity() {
                 getSharedPreferences(storeNames.prefs("onboarding"), MODE_PRIVATE)
             }
             var onboardingCompleted by remember {
-                mutableStateOf(onboardingPreferences.getBoolean("completed", false))
+                mutableStateOf(onboardingPreferences.getBoolean("completed", false) && onboardingPreferences.getBoolean("voyager_disclaimer_v1", false))
             }
             DisposableEffect(onboardingPreferences) {
                 val listener = SharedPreferences.OnSharedPreferenceChangeListener { preferences, key ->
-                    if (key == "completed") {
-                        onboardingCompleted = preferences.getBoolean("completed", false)
+                    if (key == "completed" || key == "voyager_disclaimer_v1") {
+                        onboardingCompleted = preferences.getBoolean("completed", false) && preferences.getBoolean("voyager_disclaimer_v1", false)
                     }
                 }
                 onboardingPreferences.registerOnSharedPreferenceChangeListener(listener)
@@ -171,9 +179,6 @@ class MainActivity : NativeRoadTestActivity() {
             BackHandler(enabled = settingsOpen) { settingsOpen = false }
             var remapVolume by remember {
                 mutableStateOf(keyPreferences.getBoolean(KEY_REMAP_VOLUME, false))
-            }
-            var messagePreviews by remember {
-                mutableStateOf(keyPreferences.getBoolean(PhonePlugin.PREF_MESSAGE_PREVIEWS, false))
             }
             var chromeCollapsed by remember {
                 mutableStateOf(keyPreferences.getBoolean(KEY_CHROME_COLLAPSED, false))
@@ -192,7 +197,7 @@ class MainActivity : NativeRoadTestActivity() {
             val plugins = remember {
                 PluginService().apply {
                     register(NavigationPlugin {
-                        super.RoadstrContent(onHostChromeObscured = { roadstrObscuresChrome = it })
+                        super.RoadstrContent(onHostChromeObscured = { roadstrObscuresChrome = it }, hostSettings = preferencesState.native, hostOnboardingCompleted = true)
                     })
                     val music = MusicPlugin(this@MainActivity, ::requestAudioPermission)
                     musicPlugin = music
@@ -313,24 +318,53 @@ class MainActivity : NativeRoadTestActivity() {
                 }
             }
             pluginService = plugins
+            val activePluginId by plugins.activeId.collectAsStateWithLifecycle()
+            val lightStatusBar = when {
+                !onboardingCompleted -> false
+                settingsOpen -> preferencesState.lightTheme
+                activePluginId != NavigationPlugin.ID -> false
+                else -> !preferencesState.native.themeId.dark
+            }
+            androidx.compose.runtime.SideEffect {
+                val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = lightStatusBar
+            }
             LaunchedEffect(plugins) { plugins.initializeAll() }
             DisposableEffect(plugins) { onDispose(plugins::close) }
             Box(modifier = Modifier.fillMaxSize()) {
                 AutomotiveDashboard(
                     plugins = plugins,
                     navigationContent = {
-                        super.RoadstrContent(onHostChromeObscured = { roadstrObscuresChrome = it })
+                        super.RoadstrContent(onHostChromeObscured = { roadstrObscuresChrome = it }, hostSettings = preferencesState.native, hostOnboardingCompleted = true)
                     },
                     onOpenSettings = { settingsOpen = true },
                     chromeVisible = onboardingCompleted && !roadstrObscuresChrome,
+                    contentObscured = settingsOpen || !onboardingCompleted,
+                    settingsBridge = hostSettingsBridge,
                     collapsed = chromeCollapsed,
                     onToggleCollapsed = {
                         chromeCollapsed = !chromeCollapsed
                         keyPreferences.edit().putBoolean(KEY_CHROME_COLLAPSED, chromeCollapsed).apply()
                     },
                 )
+                if (!onboardingCompleted) {
+                    com.voyager.voyager.feature.dashboard.VoyagerOnboardingScreen(
+                        preferences = voyagerPreferences, voice = voiceGateway, vosk = voskAssets, music = musicPlugin,
+                        onComplete = {
+                            onboardingPreferences.edit().putBoolean("completed", true)
+                                .putBoolean("voyager_disclaimer_v1", true).apply()
+                            phonePlugin?.refreshAvailability()
+                            musicPlugin?.let { plugin -> lifecycleScope.launch { plugin.reload() } }
+                        },
+                    )
+                }
                 if (settingsOpen) {
                     AutomotiveSettingsScreen(
+                        preferences = voyagerPreferences,
+                        bridge = hostSettingsBridge,
+                        music = musicPlugin,
+                        voice = voiceGateway,
+                        vosk = voskAssets,
                         state = uiState,
                         remapVolumeKeys = remapVolume,
                         onKeepAwakeChange = ui::setKeepAwake,
@@ -338,11 +372,6 @@ class MainActivity : NativeRoadTestActivity() {
                         onRemapVolumeChange = { enabled ->
                             keyPreferences.edit().putBoolean(KEY_REMAP_VOLUME, enabled).apply()
                             remapVolume = enabled
-                        },
-                        messagePreviews = messagePreviews,
-                        onMessagePreviewsChange = { enabled ->
-                            messagePreviews = enabled
-                            phonePlugin?.setMessagePreviewsEnabled(enabled)
                         },
                         onClose = { settingsOpen = false },
                     )
@@ -356,6 +385,11 @@ class MainActivity : NativeRoadTestActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        phonePlugin?.refreshAvailability()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

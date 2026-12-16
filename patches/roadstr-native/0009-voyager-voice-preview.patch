@@ -1,0 +1,84 @@
+--- a/android/app/src/main/kotlin/app/roadstr/feature/voice/NativeVoiceGateway.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/voice/NativeVoiceGateway.kt
+@@ -25,6 +25,8 @@
+         volume: Double,
+     )
+ 
++    fun previewVoice(gender: NativeVoiceGender): Boolean = false
++
+     fun downloadAssets()
+     fun prewarmStart() = Unit
+     fun announceStart()
+--- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestVoiceGateway.kt
++++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestVoiceGateway.kt
+@@ -74,6 +74,7 @@
+     private var volume = 1.0
+     private var muted = false
+     private var playbackJob: Job? = null
++    private var previewJob: Job? = null
+     private var downloadJob: Job? = null
+ 
+     override val state: StateFlow<NativeVoiceRuntimeSnapshot> = _state.asStateFlow()
+@@ -185,12 +186,53 @@
+         return true
+     }
+ 
++    override fun previewVoice(gender: NativeVoiceGender): Boolean {
++        if (_state.value.status != NativeVoiceRuntimeStatus.Ready || guidance.snapshot().current != null) return false
++        val configuration = synchronized(configurationLock) { VoiceConfiguration(languageCode, gender, speed, volume) }
++        val selection = NativeVoiceCatalog.selection(configuration.languageCode, gender) ?: return false
++        val phrase = when (configuration.languageCode) {
++            "it" -> "Tra 200 metri, gira a destra"
++            "es" -> "En 200 metros, gire a la derecha"
++            "fr" -> "Dans 200 mètres, tournez à droite"
++            "ja" -> "200メートル先、右折です"
++            "zh" -> "前方200米，右转"
++            "pt" -> "Em 200 metros, vire à direita"
++            "de" -> "In 200 Metern rechts abbiegen"
++            else -> "In 200 meters, turn right"
++        }
++        _state.value = NativeVoiceRuntimeSnapshot(NativeVoiceRuntimeStatus.Speaking, 1.0)
++        previewJob = scope.launch {
++            try {
++                val audio = withTimeout(NativeVoiceGuidanceSession.MAX_UTTERANCE_WAIT_MILLIS) {
++                    engine.synthesize(phrase, selection, configuration.speed)
++                }
++                player.play(audio, configuration.volume)
++            } catch (_: MissingVoiceAssetsException) {
++                _state.value = NativeVoiceRuntimeSnapshot(NativeVoiceRuntimeStatus.MissingAssets)
++            } catch (error: CancellationException) {
++                throw error
++            } catch (_: Exception) {
++                _state.value = NativeVoiceRuntimeSnapshot(NativeVoiceRuntimeStatus.Failed)
++            } finally {
++                if (guidance.snapshot().current == null) {
++                    player.releaseFocus()
++                    if (_state.value.status == NativeVoiceRuntimeStatus.Speaking) {
++                        _state.value = NativeVoiceRuntimeSnapshot(NativeVoiceRuntimeStatus.Ready, 1.0)
++                    }
++                }
++            }
++        }
++        return true
++    }
++
+     override fun setMuted(muted: Boolean) {
+         this.muted = muted
+         if (muted) stop()
+     }
+ 
+     override fun stop() {
++        previewJob?.cancel()
++        previewJob = null
+         guidance.stop()
+         playbackJob?.cancel()
+         playbackJob = null
+@@ -222,6 +264,8 @@
+     private fun handle(directive: NativeVoiceDirective) {
+         when (directive) {
+             is NativeVoiceDirective.Start -> {
++                previewJob?.cancel()
++                previewJob = null
+                 if (directive.interruptCurrent) playbackJob?.cancel()
+                 playbackJob = scope.launch {
+                     play(directive.utterance.id, directive.utterance.text)

@@ -1,0 +1,27 @@
+<resources>
+    <string name="voyager_profile_profileTitle" formatted="false">Profile</string>
+    <string name="voyager_profile_notConnected" formatted="false">Not connected</string>
+    <string name="voyager_profile_loginWithNostrTitle" formatted="false">LOGIN WITH NOSTR</string>
+    <string name="voyager_profile_amberNip55Title" formatted="false">Amber / NIP-55</string>
+    <string name="voyager_profile_amberLoginDescription" formatted="false">Private key never leaves your device · Recommended</string>
+    <string name="voyager_profile_nsecLoginOption" formatted="false">Insert nsec</string>
+    <string name="voyager_profile_nsecLoginDescription" formatted="false">Private key stored locally · Less secure</string>
+    <string name="voyager_profile_nostrIdentityInfo" formatted="false">With a Nostr identity you can publish traffic alerts, reports and points of interest in a decentralized way on the Nostr network, without central servers.</string>
+    <string name="voyager_profile_warningTitle" formatted="false">Warning</string>
+    <string name="voyager_profile_nsecWarning" formatted="false">You are about to rawdog your Nostr private key directly into an app. Anyone with physical or remote access to your device could read it and permanently take control of your Nostr identity.</string>
+    <string name="voyager_profile_amberSecureMethodHint" formatted="false">✦  The safe method is Amber (NIP-55): the nsec never leaves the app signer vault.</string>
+    <string name="voyager_profile_nsecRiskAcknowledgment" formatted="false">I understand the risk and want to continue anyway</string>
+    <string name="voyager_profile_continueButton" formatted="false">Continue</string>
+    <string name="voyager_profile_enterNsecTitle" formatted="false">Insert nsec</string>
+    <string name="voyager_profile_loginButton" formatted="false">Login</string>
+    <string name="voyager_profile_invalidNsecTitle" formatted="false">Invalid nsec</string>
+    <string name="voyager_profile_cancel" formatted="false">Cancel</string>
+    <string name="voyager_profile_amberDialogTitle" formatted="false">Amber / NIP-55</string>
+    <string name="voyager_profile_amberDescription" formatted="false">Amber is an Android NIP-55 compliant app signer. Your private key stays isolated inside Amber and is never shared.</string>
+    <string name="voyager_profile_requestKeyFromAmber" formatted="false">Request public key from Amber</string>
+    <string name="voyager_profile_waitingForAmberResponse" formatted="false">Waiting for Amber response…</string>
+    <string name="voyager_profile_connectedViaNsec">Connected via nsec</string>
+    <string name="voyager_profile_logoutConfirmation">Remove Nostr credentials from this device?</string>
+    <string name="voyager_profile_invalidNsecMessage">Make sure you pasted the correct nsec.</string>
+    <string name="voyager_profile_ok">OK</string>
+</resources>

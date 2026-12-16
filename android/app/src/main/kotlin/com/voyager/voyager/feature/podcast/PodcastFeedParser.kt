@@ -6,10 +6,14 @@ import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.parsers.SAXParserFactory
 import org.w3c.dom.Element
 import org.w3c.dom.Node
+import org.xml.sax.Attributes
+import org.xml.sax.InputSource
+import org.xml.sax.SAXException
+import org.xml.sax.ext.DefaultHandler2
 
 class PodcastFeedParser {
     fun parse(
@@ -18,25 +22,69 @@ class PodcastFeedParser {
         maxEpisodes: Int = 50,
     ): PodcastFeed {
         require(maxEpisodes in 1..MAX_EPISODES) { "Invalid episode budget" }
-        val factory = DocumentBuilderFactory.newInstance().apply {
-            isNamespaceAware = true
-            isXIncludeAware = false
-            isExpandEntityReferences = false
-            setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-            setFeature("http://xml.org/sax/features/external-general-entities", false)
-            setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-            setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
-        }
-        val document = factory.newDocumentBuilder().apply {
-            setEntityResolver { _, _ -> throw IllegalArgumentException("External XML entities are not allowed") }
-        }.parse(ByteArrayInputStream(bytes))
+        val document = parseDocument(bytes)
         val root = document.documentElement
         return when (root.localName()) {
             "rss", "rdf" -> parseRss(root, fallbackTitle, maxEpisodes)
             "feed" -> parseAtom(root, fallbackTitle, maxEpisodes)
             else -> throw IllegalArgumentException("Unsupported podcast feed")
         }
+    }
+
+    private fun parseDocument(bytes: ByteArray): org.w3c.dom.Document {
+        // Android's DOM parser does not implement Xerces' security feature
+        // switches. Build a DOM from SAX events instead: reject the DTD before
+        // any entity can expand, and refuse every external resolution request.
+        val document = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+        }.newDocumentBuilder().newDocument()
+        val elements = ArrayDeque<Element>()
+        var elementCount = 0
+        var textLength = 0L
+        val handler = object : DefaultHandler2() {
+            override fun startDTD(name: String?, publicId: String?, systemId: String?) {
+                throw SAXException("XML document types are not allowed")
+            }
+
+            override fun resolveEntity(publicId: String?, systemId: String?): InputSource =
+                throw SAXException("External XML entities are not allowed")
+
+            override fun resolveEntity(name: String?, publicId: String?, baseURI: String?, systemId: String?): InputSource =
+                throw SAXException("External XML entities are not allowed")
+
+            override fun startElement(uri: String?, localName: String?, qName: String, attributes: Attributes) {
+                if (elements.size >= 64 || ++elementCount > 100_000) throw SAXException("Podcast XML is too complex")
+                val element = document.createElementNS(uri?.takeIf(String::isNotEmpty), qName)
+                for (i in 0 until attributes.length) {
+                    element.setAttributeNS(attributes.getURI(i).takeIf(String::isNotEmpty), attributes.getQName(i), attributes.getValue(i))
+                }
+                (elements.lastOrNull() ?: document).appendChild(element)
+                elements.addLast(element)
+            }
+
+            override fun characters(ch: CharArray, start: Int, length: Int) {
+                textLength += length
+                if (textLength > 20L * 1024 * 1024) throw SAXException("Podcast XML text is too large")
+                elements.lastOrNull()?.appendChild(document.createTextNode(String(ch, start, length)))
+            }
+
+            override fun endElement(uri: String?, localName: String?, qName: String?) {
+                elements.removeLast()
+            }
+        }
+        val reader = SAXParserFactory.newInstance().apply {
+            isNamespaceAware = true
+            isValidating = false
+        }.newSAXParser().xmlReader
+        reader.contentHandler = handler
+        reader.dtdHandler = handler
+        reader.entityResolver = handler
+        reader.errorHandler = handler
+        // Required, not best effort: a provider without lexical callbacks must
+        // fail closed rather than parse an unguarded document.
+        reader.setProperty("http://xml.org/sax/properties/lexical-handler", handler)
+        reader.parse(InputSource(ByteArrayInputStream(bytes)))
+        return document
     }
 
     private fun parseRss(root: Element, fallbackTitle: String, maxEpisodes: Int): PodcastFeed {

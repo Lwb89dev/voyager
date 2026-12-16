@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.voyager.voyager.R
 import com.voyager.voyager.core.ui.VoyagerColors
+import com.voyager.voyager.core.ui.LocalVoyagerImperialUnits
 import kotlin.math.roundToInt
 
 @Composable
@@ -118,18 +119,24 @@ private fun AdditionalConditions(state: WeatherUiState, data: WeatherData, compa
 
 @Composable
 private fun WeatherIcon(code: Int, compact: Boolean, modifier: Modifier = Modifier) {
-    Icon(
-        imageVector = iconResource(code),
-        contentDescription = null,
-        tint = VoyagerColors.TextPrimary,
-        modifier = modifier.size(if (compact) 56.dp else 96.dp),
-    )
+    val emoji = when {
+        code == 0 -> "☀️"
+        code <= 2 -> "🌤️"
+        code == 3 -> "☁️"
+        code <= 48 -> "🌫️"
+        code <= 55 -> "🌦️"
+        code <= 65 -> "🌧️"
+        code <= 77 -> "🌨️"
+        code <= 82 -> "🌦️"
+        else -> "⛈️"
+    }
+    Text(emoji, modifier = modifier, fontSize = if (compact) 56.sp else 96.sp)
 }
 
 @Composable
 private fun Temperature(celsius: Double, compact: Boolean, modifier: Modifier = Modifier) {
     Text(
-        text = stringResource(R.string.voyager_weather_temperature, celsius.roundToInt()),
+        text = if (LocalVoyagerImperialUnits.current) "${(celsius * 9 / 5 + 32).roundToInt()}°F" else "${celsius.roundToInt()}°C",
         modifier = modifier,
         color = VoyagerColors.TextPrimary,
         fontSize = if (compact) 52.sp else 84.sp,
@@ -141,7 +148,7 @@ private fun Temperature(celsius: Double, compact: Boolean, modifier: Modifier = 
 @Composable
 private fun Wind(data: WeatherData, modifier: Modifier = Modifier, compact: Boolean) {
     Text(
-        text = stringResource(R.string.voyager_weather_wind, data.windKmh.roundToInt()),
+        text = if (LocalVoyagerImperialUnits.current) "${(data.windKmh / 1.609344).roundToInt()} mph" else "${data.windKmh.roundToInt()} km/h",
         modifier = modifier,
         color = VoyagerColors.TextSecondary,
         fontSize = if (compact) 16.sp else 20.sp,

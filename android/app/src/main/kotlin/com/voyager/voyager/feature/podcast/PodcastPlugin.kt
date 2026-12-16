@@ -59,7 +59,7 @@ class PodcastPlugin(
         label = R.string.voyager_podcasts,
         icon = Icons.Rounded.Podcasts,
         order = 2,
-        drivingPolicy = DrivingPolicy.PARKED_ONLY,
+        drivingPolicy = DrivingPolicy.ALLOWED,
     )
 
     constructor(context: Context) : this(
@@ -82,7 +82,9 @@ class PodcastPlugin(
         _state.value = _state.value.copy(subscriptions = subscriptions)
     }
 
-    fun submit(query: String) {
+    fun beginAdd() { _state.value = _state.value.copy(directoryResults = null, error = null) }
+
+    fun submit(query: String, onSubscribed: () -> Unit = {}) {
         val value = query.trim()
         if (value.isEmpty()) return
         scope.launch {
@@ -93,6 +95,7 @@ class PodcastPlugin(
                     withContext(Dispatchers.IO) { repository.subscribe(podcast) }
                     refreshSubscriptions()
                     _state.value = _state.value.copy(loading = false, directoryResults = null)
+                    onSubscribed()
                 } else {
                     val results = withContext(Dispatchers.IO) { repository.search(value) }
                     _state.value = _state.value.copy(loading = false, directoryResults = results)
@@ -104,11 +107,12 @@ class PodcastPlugin(
         }
     }
 
-    fun subscribe(podcast: PodcastSubscription) = scope.launch {
+    fun subscribe(podcast: PodcastSubscription, onSubscribed: () -> Unit = {}) = scope.launch {
         try {
             withContext(Dispatchers.IO) { repository.subscribe(podcast) }
             refreshSubscriptions()
             _state.value = _state.value.copy(directoryResults = null, error = null)
+            onSubscribed()
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             _state.value = _state.value.copy(error = "Subscription could not be saved")
@@ -220,6 +224,7 @@ class PodcastPlugin(
                 startIndex = index,
                 startPositionMs = startPosition,
             )
+            closeEpisodes()
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             _state.value = _state.value.copy(error = "Playback could not be started")

@@ -24,12 +24,12 @@ class VoyagerLegacySnapshotMapperTest {
         assertEquals(false, snapshot.nightDimming)
         assertEquals(true, snapshot.remapVolume)
         assertEquals(true, snapshot.onboardingCompleted)
-        assertTrue("hive:voyager_music_folders" in snapshot.unsupportedData)
+        assertEquals(listOf("/storage/emulated/0/Music"), snapshot.musicFolders)
         assertTrue("roadstr:profile_pending" in snapshot.unsupportedData)
     }
 
     @Test
-    fun secondConfiguredBackendIsReportedInsteadOfBeingSilentlyDropped() {
+    fun secondConfiguredBackendIsRetainedAlongsideTheActiveOne() {
         val snapshot = VoyagerLegacySnapshotMapper.map(
             mapOf(
                 "voyager_navidrome_endpoint" to "https://nav.example.com",
@@ -42,7 +42,9 @@ class VoyagerLegacySnapshotMapperTest {
         )
 
         assertEquals(MusicBackend.NAVIDROME, snapshot.music.backend)
-        assertTrue("music:secondary_backend" in snapshot.unsupportedData)
+        assertEquals(2, snapshot.musicBackends.size)
+        assertEquals("https://jelly.example.com", snapshot.musicBackends[1].endpoint)
+        assertTrue("music:secondary_backend" !in snapshot.unsupportedData)
     }
 
     private fun fixture(): ByteArray = requireNotNull(

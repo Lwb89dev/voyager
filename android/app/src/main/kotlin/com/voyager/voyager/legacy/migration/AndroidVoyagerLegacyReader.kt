@@ -14,10 +14,11 @@ class AndroidVoyagerLegacyReader(
     override fun read(): VoyagerLegacySnapshot? {
         val file = File(applicationContext.applicationInfo.dataDir, HIVE_PATH)
         if (!file.isFile) return null
-        val encodedKey = secureReader.read(setOf(HIVE_KEY_NAME))[HIVE_KEY_NAME]
+        val secure = secureReader.read(LegacyNostrIdentity.storageKeys + HIVE_KEY_NAME)
+        val encodedKey = secure[HIVE_KEY_NAME]
             ?: throw IllegalStateException("Legacy Hive key is unavailable")
         val key = Base64.getDecoder().decode(encodedKey)
-        return VoyagerLegacySnapshotMapper.map(hiveReader.read(file, key))
+        return VoyagerLegacySnapshotMapper.map(hiveReader.read(file, key)).copy(identity = LegacyNostrIdentity.decode(secure))
     }
 
     private companion object {

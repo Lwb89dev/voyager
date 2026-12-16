@@ -38,8 +38,15 @@ object MessagePreviewHub {
         if (!enabled) clear()
     }
 
+    private var notificationConnected = false
+    private var smsConnected = false
     fun setConnected(connected: Boolean) {
-        _connected.value = connected
+        notificationConnected = connected
+        _connected.value = notificationConnected || smsConnected
+    }
+    fun setSmsConnected(connected: Boolean) {
+        smsConnected = connected
+        _connected.value = notificationConnected || smsConnected
     }
 
     fun clear() {

@@ -105,6 +105,12 @@ class VoyagerMediaService : MediaSessionService() {
         if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId == equalizerSessionId) return
         equalizer?.release()
         equalizer = runCatching { Equalizer(0, audioSessionId) }.getOrNull()
+        EqualizerBridge.publishCapabilities(equalizer?.let { effect ->
+            runCatching { EqualizerBridge.Capabilities(
+                List(effect.numberOfBands.toInt()) { effect.getCenterFreq(it.toShort()).toDouble() / 1000 },
+                effect.bandLevelRange[0].toDouble() / 100, effect.bandLevelRange[1].toDouble() / 100,
+            ) }.getOrNull()
+        })
         equalizerSessionId = audioSessionId
         applyEqualizer(EqualizerBridge.settings.value)
     }
@@ -128,6 +134,7 @@ class VoyagerMediaService : MediaSessionService() {
         scope.cancel()
         equalizer?.release()
         equalizer = null
+        EqualizerBridge.publishCapabilities(null)
         session.release()
         player.release()
         PlaybackStateBus.publish(PlaybackSnapshot())

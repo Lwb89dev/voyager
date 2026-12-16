@@ -21,7 +21,7 @@ class MediaStoreAudioRepository(private val context: Context) {
         return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     }
 
-    suspend fun tracks(folderPrefixes: List<String> = emptyList()): List<MusicTrack> = withContext(Dispatchers.IO) {
+    suspend fun tracks(folderPrefixes: List<String> = MusicFolderStore(context).load()): List<MusicTrack> = withContext(Dispatchers.IO) {
         if (!permissionGranted()) throw SecurityException("Audio library permission is required")
         val collection = if (Build.VERSION.SDK_INT >= 29) {
             MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -43,11 +43,11 @@ class MediaStoreAudioRepository(private val context: Context) {
             append("${MediaStore.Audio.Media.IS_MUSIC} != 0")
             if (prefixes.isNotEmpty()) {
                 append(" AND (")
-                append(prefixes.joinToString(" OR ") { "${MediaStore.Audio.Media.DATA} LIKE ?" })
+                append(prefixes.joinToString(" OR ") { "${MediaStore.Audio.Media.DATA} LIKE ? ESCAPE '\\'" })
                 append(')')
             }
         }
-        val arguments = prefixes.map { "$it%" }.toTypedArray()
+        val arguments = prefixes.map { prefix -> prefix.trimEnd('/').replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "/%" }.toTypedArray()
         val result = mutableListOf<MusicTrack>()
         context.contentResolver.query(
             collection,
