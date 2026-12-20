@@ -32,7 +32,6 @@ data class WeatherUiState(
 )
 
 class WeatherPlugin(
-    context: Context,
     private val repository: WeatherRepository,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : VoyagerPlugin() {
@@ -51,7 +50,6 @@ class WeatherPlugin(
     )
 
     constructor(context: Context) : this(
-        context = context,
         repository = WeatherRepository(cache = SharedPreferencesWeatherCache(context)),
     )
 
@@ -94,7 +92,12 @@ class WeatherPlugin(
             return
         }
         val now = clock()
-        if (!WeatherRefreshPolicy.needsRefresh(_state.value.data, currentLocation, now, force)) return
+        val previous = _state.value.data
+        if (!WeatherRefreshPolicy.needsRefresh(previous, currentLocation, now, force)) {
+            _state.value = _state.value.copy(loading = false, stale = false, error = false)
+            if (_state.value.placeName == null && previous != null) updatePlaceName(currentLocation, previous)
+            return
+        }
         _state.value = _state.value.copy(loading = true, error = false)
         try {
             val data = withContext(Dispatchers.IO) { repository.fetch(currentLocation, now) }
@@ -106,14 +109,7 @@ class WeatherPlugin(
                 stale = false,
                 error = false,
             )
-            try {
-                val place = withContext(Dispatchers.IO) { repository.placeName(currentLocation) }
-                if (location == currentLocation && _state.value.data == data) {
-                    _state.value = _state.value.copy(placeName = place)
-                }
-            } catch (error: Throwable) {
-                if (error is CancellationException) throw error
-            }
+            updatePlaceName(currentLocation, data)
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             _state.value = _state.value.copy(
@@ -121,6 +117,17 @@ class WeatherPlugin(
                 stale = _state.value.data != null,
                 error = true,
             )
+        }
+    }
+
+    private suspend fun updatePlaceName(currentLocation: WeatherLocation, data: WeatherData) {
+        try {
+            val place = withContext(Dispatchers.IO) { repository.placeName(currentLocation) }
+            if (location == currentLocation && _state.value.data == data) {
+                _state.value = _state.value.copy(placeName = place)
+            }
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
         }
     }
 

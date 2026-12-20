@@ -7,6 +7,16 @@ import org.junit.Test
 
 class WeatherModelsTest {
     @Test
+    fun temperatureHalfDegreesRoundAwayFromZeroAsInFlutter() {
+        assertEquals("0°C", weatherTemperatureLabel(0.49, imperial = false))
+        assertEquals("-1°C", weatherTemperatureLabel(-0.5, imperial = false))
+        assertEquals("-2°C", weatherTemperatureLabel(-1.5, imperial = false))
+        assertEquals("2°C", weatherTemperatureLabel(1.5, imperial = false))
+        assertEquals("-9°F", weatherTemperatureLabel(-22.5, imperial = true))
+        assertEquals("46°F", weatherTemperatureLabel(7.7, imperial = true))
+    }
+
+    @Test
     fun hazardsMatchDrivingSeverity() {
         assertEquals(DrivingHazard.NONE, WeatherAlerts.assess(weather(code = 0)))
         assertEquals(DrivingHazard.CAUTION, WeatherAlerts.assess(weather(code = 45)))

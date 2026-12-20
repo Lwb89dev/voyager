@@ -2,6 +2,7 @@ package com.voyager.voyager.feature.weather
 
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -28,6 +29,13 @@ data class WeatherData(
         require(windKmh.isFinite() && windKmh in 0.0..500.0)
         require(fetchedAtEpochMs >= 0)
     }
+}
+
+internal fun weatherTemperatureLabel(celsius: Double, imperial: Boolean): String {
+    val value = if (imperial) celsius * 9 / 5 + 32 else celsius
+    // Dart rounds negative half degrees away from zero; Kotlin's roundToInt does not.
+    val rounded = if (value < 0) -floor(-value + 0.5).toInt() else floor(value + 0.5).toInt()
+    return "$rounded°${if (imperial) "F" else "C"}"
 }
 
 enum class DrivingHazard { NONE, CAUTION, SEVERE }
