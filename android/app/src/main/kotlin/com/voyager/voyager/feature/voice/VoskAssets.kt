@@ -79,7 +79,7 @@ class VoskAssets(context: Context) : Closeable {
                                         check(bytes <= MAX_ARCHIVE_BYTES) { "Model archive too large" }
                                         output.write(buffer, 0, count)
                                         mutableState.value = VoskAssetState(VoskAssetStatus.DOWNLOADING,
-                                            (bytes.toDouble() / (if (total > 0) total else spec.approximateBytes) * .9).coerceIn(0.0, .9))
+                                            (bytes.toDouble() / (if (total > 0) total else spec.approximateBytes)).coerceIn(0.0, .95))
                                     }
                                 } }
                                 received = true

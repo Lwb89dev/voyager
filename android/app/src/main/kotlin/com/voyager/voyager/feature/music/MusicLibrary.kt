@@ -15,12 +15,15 @@ interface MusicLibrary {
 }
 
 class LocalMusicLibrary(private val repository: MediaStoreAudioRepository) : MusicLibrary {
-    override suspend fun albums(): List<MusicAlbum> = repository.albums()
+    private suspend fun index() = LocalMusicIndex(repository.tracks())
 
-    override suspend fun albumTracks(id: String): List<MusicTrack> = repository.tracks()
-        .filter { "${it.album}|${it.artist}" == id }
+    override suspend fun albums(): List<MusicAlbum> = index().albums
 
-    override suspend fun allTracks(): List<MusicTrack> = repository.tracks()
+    override suspend fun albumTracks(id: String): List<MusicTrack> = index().albumTracks(id)
+
+    override suspend fun artists(): List<MusicArtist> = index().artists
+
+    override suspend fun allTracks(): List<MusicTrack> = index().allTracks
 
     override suspend fun randomTracks(): List<MusicTrack> = repository.tracks().shuffled().take(50)
 

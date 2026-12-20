@@ -51,7 +51,12 @@ fun MusicLibraryBrowser(plugin: MusicPlugin, onClose: () -> Unit) {
                     androidx.compose.material3.TabRowDefaults.SecondaryIndicator(
                         Modifier.tabIndicatorOffset(positions[tab]).padding(horizontal = ((positions[tab].width - widths[tab]) / 2).coerceAtLeast(0.dp)),
                         color = VoyagerColors.Accent)
-                }, divider = { HorizontalDivider(color = androidx.compose.ui.graphics.Color(0xFF938F99)) }) {
+                }, divider = {
+                    HorizontalDivider(
+                        thickness = with(density) { 1.dp.roundToPx().toDp() },
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                }) {
                 labels.forEachIndexed { index, label ->
                     Tab(tab == index, onClick = { tab = index }, text = { Text(label, fontSize = 14.sp) },
                         selectedContentColor = VoyagerColors.AccentLight,

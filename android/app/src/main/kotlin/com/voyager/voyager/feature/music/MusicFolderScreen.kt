@@ -15,6 +15,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,13 +70,15 @@ fun MusicFolderScreen(onBack: () -> Unit, onRequestPermission: () -> Unit) {
         }
     }
     val back = { if (current != root) current = current.parentFile ?: root else onBack() }
-    BackHandler(onBack = back)
+    BackHandler(onBack = onBack)
     val colors = LocalVoyagerPalette.current
     VoyagerPage(VoyagerStrings.chooseMusicFolder, onBack, actions = {
         if (allowed && !unreadable) TextButton(enabled = current.path !in chosen, onClick = {
             chosen = (chosen + current.path).distinct(); store.save(chosen)
-        }) { Text(if (current.path in chosen) VoyagerStrings.folderAdded else VoyagerStrings.useThisFolder, color = colors.accentLight) }
-    }) {
+        }) { Text(if (current.path in chosen) VoyagerStrings.folderAdded else VoyagerStrings.useThisFolder,
+            color = if (current.path in chosen) colors.textSecondary else colors.accentLight,
+            fontWeight = FontWeight.Bold, letterSpacing = 0.sp) }
+    }, contentWindowInsets = WindowInsets.statusBars) {
         when {
             !allowed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -87,7 +92,13 @@ fun MusicFolderScreen(onBack: () -> Unit, onRequestPermission: () -> Unit) {
             else -> {
                 if (chosen.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().background(colors.surfaceRaised).padding(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    chosen.forEach { path -> InputChip(selected = false, onClick = {}, label = { Text(File(path).name) }, trailingIcon = {
+                    chosen.forEach { path -> InputChip(selected = false, onClick = {},
+                        modifier = Modifier.defaultMinSize(minHeight = 38.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.border),
+                        colors = InputChipDefaults.inputChipColors(containerColor = colors.surface,
+                            labelColor = colors.textPrimary, trailingIconColor = colors.textSecondary),
+                        label = { Text(File(path).name) }, trailingIcon = {
                         IconButton(onClick = { chosen = chosen - path; store.save(chosen) }, modifier = Modifier.size(24.dp)) {
                             Icon(Icons.Rounded.Close, voyagerText("Remove", "Rimuovi"), Modifier.size(16.dp))
                         }
@@ -95,7 +106,10 @@ fun MusicFolderScreen(onBack: () -> Unit, onRequestPermission: () -> Unit) {
                 }
                 Row(Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = back, enabled = current != root) { Icon(Icons.Rounded.ArrowUpward, voyagerText("Up", "Su")) }
-                    Text(current.path, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                    Text(current.path, modifier = Modifier.weight(1f), color = colors.textSecondary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp,
+                        lineHeight = 18.57.sp, textAlign = TextAlign.Right,
+                        style = LocalTextStyle.current.copy(textDirection = TextDirection.Rtl))
                 }
                 if (entries.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(VoyagerStrings.folderNoSubfolders, color = colors.textSecondary) }
                 else LazyColumn(Modifier.fillMaxSize()) {

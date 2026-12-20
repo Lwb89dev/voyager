@@ -69,20 +69,11 @@ class MediaStoreAudioRepository(private val context: Context) {
                     streamUrl = ContentUris.withAppendedId(collection, id).toString(),
                     artworkUrl = ContentUris.withAppendedId(ALBUM_ART, albumId).toString(),
                     trackNumber = cursor.getInt(6),
+                    albumId = albumId.toString(),
                 )
             }
         }
         result
-    }
-
-    suspend fun albums(): List<MusicAlbum> = tracks().groupBy { it.album to it.artist }.map { (key, tracks) ->
-        MusicAlbum(
-            id = "${key.first}|${key.second}",
-            source = MusicSource.LOCAL,
-            name = key.first.ifBlank { "Unknown album" },
-            artist = key.second,
-            artworkUrl = tracks.first().artworkUrl,
-        )
     }
 
     private fun cleanTag(value: String?): String =

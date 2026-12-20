@@ -1,0 +1,13 @@
+--- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestVoiceGateway.kt
++++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestVoiceGateway.kt
+@@ -594,6 +594,10 @@
+         try {
+             options.setIntraOpNumThreads(4)
+             options.addXnnpack(mapOf("intra_op_num_threads" to "4"))
++            if (model.name == "model_q8f16.onnx") {
++                // Avoid the ORT 1.23 graph-optimization crash observed with this mixed-precision model.
++                options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
++            }
+             return environment.createSession(model.path, options).also {
+                 session = it
+                 sessionPath = model.path

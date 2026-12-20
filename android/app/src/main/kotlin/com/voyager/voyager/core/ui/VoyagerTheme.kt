@@ -48,13 +48,15 @@ private val LightPalette = VoyagerPalette(
 
 private val AutomotiveColorScheme = darkColorScheme(
     primary = VoyagerColors.Accent,
-    onPrimary = VoyagerColors.TextPrimary,
+    onPrimary = Color.White,
     background = VoyagerColors.Ground,
     onBackground = VoyagerColors.TextPrimary,
     surface = VoyagerColors.SurfaceRaised,
     onSurface = VoyagerColors.TextPrimary,
     surfaceVariant = VoyagerColors.SurfaceRaised,
     onSurfaceVariant = VoyagerColors.TextSecondary,
+    outline = Color.White,
+    outlineVariant = Color.White,
     error = VoyagerColors.Error,
 )
 
@@ -62,25 +64,29 @@ private val AutomotiveColorScheme = darkColorScheme(
 fun VoyagerTheme(light: Boolean = false, imperial: Boolean = false, content: @Composable () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val view = androidx.compose.ui.platform.LocalView.current
-    androidx.compose.runtime.SideEffect {
-        var owner = context
-        while (owner is android.content.ContextWrapper && owner !is android.app.Activity) owner = owner.baseContext
-        (owner as? android.app.Activity)?.let { activity ->
-            val controller = androidx.core.view.WindowCompat.getInsetsController(activity.window, view)
-            controller.isAppearanceLightStatusBars = light
-            controller.isAppearanceLightNavigationBars = false
-            activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-            activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
-            if (android.os.Build.VERSION.SDK_INT >= 29) activity.window.isNavigationBarContrastEnforced = false
-            @Suppress("DEPRECATION")
-            activity.window.navigationBarColor = android.graphics.Color.BLACK
+    // Rotation can reset the window's edge-to-edge appearance without changing the theme.
+    androidx.compose.runtime.key(androidx.compose.ui.platform.LocalConfiguration.current) {
+        androidx.compose.runtime.SideEffect {
+            var owner = context
+            while (owner is android.content.ContextWrapper && owner !is android.app.Activity) owner = owner.baseContext
+            (owner as? android.app.Activity)?.let { activity ->
+                val controller = androidx.core.view.WindowCompat.getInsetsController(activity.window, view)
+                controller.isAppearanceLightStatusBars = light
+                controller.isAppearanceLightNavigationBars = false
+                activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+                activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION)
+                if (android.os.Build.VERSION.SDK_INT >= 29) activity.window.isNavigationBarContrastEnforced = false
+                @Suppress("DEPRECATION")
+                activity.window.navigationBarColor = android.graphics.Color.BLACK
+            }
         }
     }
     val palette = if (light) LightPalette else VoyagerPalette()
     MaterialTheme(
         colorScheme = if (light) lightColorScheme(primary = palette.accent, onPrimary = Color.White,
             background = palette.background, onBackground = palette.textPrimary, surface = palette.surface,
-            onSurface = palette.textPrimary, onSurfaceVariant = palette.textSecondary) else AutomotiveColorScheme,
+            onSurface = palette.textPrimary, onSurfaceVariant = palette.textSecondary,
+            outline = Color.Black, outlineVariant = Color.Black) else AutomotiveColorScheme,
         typography = MaterialTheme.typography.copy(
             bodyLarge = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp),
             bodyMedium = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),

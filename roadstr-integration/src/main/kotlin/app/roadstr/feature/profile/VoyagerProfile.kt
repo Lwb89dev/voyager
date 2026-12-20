@@ -56,7 +56,7 @@ fun VoyagerLoggedOutProfile(waiting: Boolean, onClose: () -> Unit, onAmber: () -
             Spacer(Modifier.height(8.dp))
             ProfileLoginTile(true, onNsec)
             Spacer(Modifier.height(24.dp))
-            Row(Modifier.profileCard(18, colors.primary.copy(alpha = .4f)).padding(14.dp)) {
+            Row(Modifier.profileCard(18, colors.primary.copy(alpha = .4f)).padding(14.9.dp)) {
                 Icon(Icons.Outlined.Info, null, Modifier.size(18.dp), tint = colors.primary)
                 Spacer(Modifier.width(10.dp))
                 Text(stringResource(R.string.voyager_profile_nostrIdentityInfo), fontSize = 12.sp, lineHeight = 18.sp, color = colors.onSurfaceVariant)
@@ -158,15 +158,14 @@ fun VoyagerNsecDialog(onDismiss: () -> Unit, onLogin: (String) -> Boolean) {
 @Composable
 private fun VoyagerProfileFrame(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.background.red < .5f
-    val gradient = Brush.linearGradient(listOf(lerp(colors.background, colors.primary, if (dark) .13f else .07f),
-        colors.background, lerp(colors.background, colors.primary, if (dark) .06f else .025f)))
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
             awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Main).changes.forEach { it.consume() } }
         })
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().height(66.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(66.dp)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+                verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose, modifier = Modifier.width(56.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.native_profile_close), Modifier.size(22.dp))
                 }
@@ -174,8 +173,11 @@ private fun VoyagerProfileFrame(onClose: () -> Unit, content: @Composable Column
                 Text(stringResource(R.string.voyager_profile_profileTitle), fontSize = 21.sp, lineHeight = 28.sp,
                     letterSpacing = (-.4).sp, fontWeight = FontWeight.ExtraBold)
             }
-            Column(Modifier.fillMaxSize().background(gradient).verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp), content = content)
+            Box(Modifier.fillMaxSize()) {
+                app.roadstr.core.ui.VoyagerPageBackground()
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp), content = content)
+            }
         }
     }
 }

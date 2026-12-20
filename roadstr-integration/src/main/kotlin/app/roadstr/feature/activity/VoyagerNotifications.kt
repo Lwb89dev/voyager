@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,7 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
@@ -55,14 +61,6 @@ fun VoyagerNotificationsScreen(
     rows: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.background.red < 0.5f
-    val gradient = Brush.linearGradient(
-        listOf(
-            lerp(colors.background, colors.primary, if (dark) 0.13f else 0.07f),
-            colors.background,
-            lerp(colors.background, colors.primary, if (dark) 0.06f else 0.025f),
-        ),
-    )
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -79,13 +77,13 @@ fun VoyagerNotificationsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding()
                 .semantics { paneTitle = title },
         ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(66.dp),
+                .height(66.dp)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onClose, modifier = Modifier.width(56.dp)) {
@@ -125,8 +123,8 @@ fun VoyagerNotificationsScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(gradient),
         ) {
+            app.roadstr.core.ui.VoyagerPageBackground()
             when (snapshot.status) {
                 NativeActivityInboxStatus.LoggedOut -> VoyagerNotificationsEmptyState(
                     loggedOut = true,
@@ -140,7 +138,7 @@ fun VoyagerNotificationsScreen(
                     body = stringResource(R.string.native_activity_empty_body),
                 )
 
-                NativeActivityInboxStatus.Ready -> Column(Modifier.fillMaxSize()) { rows() }
+                NativeActivityInboxStatus.Ready -> Column(Modifier.fillMaxSize().navigationBarsPadding()) { rows() }
                 NativeActivityInboxStatus.Hidden -> Unit
             }
         }
@@ -156,41 +154,47 @@ private fun VoyagerNotificationsEmptyState(
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.red < 0.5f
+    val avatarBase = colors.primary.copy(alpha = 0.16f).compositeOver(
+        Color.Black.copy(alpha = if (dark) 0.24f else 0.075f).compositeOver(colors.background),
+    )
+    // Opaque samples retain Flutter's straight-alpha interpolation on Android's gradient shader.
+    val avatarColors = (0..8).map { step ->
+        val t = step / 8f
+        Color(
+            red = colors.primary.red * (1f - t) + colors.surface.red * t,
+            green = colors.primary.green * (1f - t) + colors.surface.green * t,
+            blue = colors.primary.blue * (1f - t) + colors.surface.blue * t,
+            alpha = 0.2f * (1f - t) + t,
+        ).compositeOver(avatarBase)
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 36.dp),
+            .padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
             modifier = Modifier
-                .size(92.dp)
+                .size(88.dp)
                 .shadow(16.dp, CircleShape, ambientColor = colors.primary.copy(alpha = 0.25f), spotColor = colors.primary.copy(alpha = 0.25f))
                 .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        listOf(
-                            colors.primary.copy(alpha = if (dark) 0.28f else 0.16f),
-                            lerp(colors.surface, colors.primary, if (dark) 0.12f else 0.04f),
-                        ),
-                    ),
-                )
-                .border(BorderStroke(1.5.dp, colors.primary.copy(alpha = 0.35f)), CircleShape),
+                .background(Brush.radialGradient(avatarColors))
+                .border(BorderStroke(1.2.dp, colors.primary.copy(alpha = 0.38f)), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = if (loggedOut) Icons.Rounded.PersonOutline else Icons.Outlined.NotificationsNone,
                 contentDescription = null,
-                modifier = Modifier.size(38.dp),
+                modifier = Modifier.size(36.dp),
                 tint = colors.primary,
             )
         }
         Spacer(Modifier.height(22.dp))
         Text(
             text = title,
-            fontSize = 17.sp,
-            lineHeight = 23.sp,
+            fontSize = 18.sp,
+            lineHeight = 25.71.sp,
             fontWeight = FontWeight.Bold,
             color = colors.onSurface,
             textAlign = TextAlign.Center,
@@ -199,7 +203,7 @@ private fun VoyagerNotificationsEmptyState(
         Text(
             text = body,
             fontSize = 13.sp,
-            lineHeight = 19.sp,
+            lineHeight = 18.2.sp,
             color = colors.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )

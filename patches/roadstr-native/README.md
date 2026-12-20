@@ -9,4 +9,6 @@ These patches are applied by `tools/update_roadstr.sh` to the generated `.roadst
 - `0005-host-chrome-clearance.patch`: tells the host when a Roadstr page owns the screen, so the host bar can step aside. Map sheets and guidance do not. With no listener, upstream behavior is unchanged.
 - `0006-remove-google-fallbacks.patch`: removes the Google and Startpage (Google-proxied) browser search options from `NativeSettingsSearchEngine` (falling back to Qwant if previously stored) and restricts the search speech fallback to the open-source `app.offlinespeechtotext` package rather than launching the generic system recognizer.
 
+- `0012-kokoro-graph-runtime.patch`: disables ONNX graph transformations for the mixed-precision Kokoro model, avoiding the ONNX 1.23 session-creation crash reproduced on the x86_64 emulator. Existing providers, asset verification and other voice models are unchanged. Female/Male preview state transitions passed after a cold start; ARM performance and audible output still need device verification.
+
 Rebase against the exact pin in `roadstr-integration/upstream.properties`. Never skip a failed hunk or edit the generated mirror as a substitute for updating the patch.

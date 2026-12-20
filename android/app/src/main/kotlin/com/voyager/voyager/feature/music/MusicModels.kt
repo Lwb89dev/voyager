@@ -15,6 +15,7 @@ data class MusicTrack(
     val artworkUrl: String? = null,
     val requestHeaders: Map<String, String> = emptyMap(),
     val trackNumber: Int = 0,
+    val albumId: String = "",
 )
 
 data class MusicAlbum(

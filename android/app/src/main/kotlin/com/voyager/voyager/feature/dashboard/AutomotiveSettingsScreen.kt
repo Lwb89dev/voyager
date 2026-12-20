@@ -67,7 +67,7 @@ fun AutomotiveSettingsScreen(
             }, onBack = back)
             "equalizer" -> MusicEqualizerScreen(back)
             "folders" -> MusicFolderScreen(onBack = { back(); revision++; scope.launch { music?.reload() } }, onRequestPermission = { music?.requestPermission() })
-            else -> VoyagerPage(VoyagerStrings.settings, onClose) {
+            else -> VoyagerPage(VoyagerStrings.settings, onClose, contentWindowInsets = WindowInsets.safeDrawing) {
                 Box(Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 32.dp)) {
                     item { VoyagerSection(VoyagerStrings.sectionMusic) }
@@ -122,21 +122,14 @@ fun AutomotiveSettingsScreen(
 
 @Composable
 private fun <T> SettingsChoice(title: String, icon: ImageVector, selected: T, choices: List<T>, label: @Composable (T) -> String, onSelect: (T) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
     val colors = LocalVoyagerPalette.current
     VoyagerSettingsRow {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(20.dp), tint = colors.accentLight)
             Spacer(Modifier.width(12.dp))
             Text(title, Modifier.weight(1f), fontSize = 14.sp, color = colors.textPrimary)
-            Box {
-                TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(0.dp)) {
-                    Text(label(selected), fontSize = 13.sp, color = colors.textPrimary)
-                    Icon(Icons.Rounded.ArrowDropDown, null, tint = colors.textSecondary)
-                }
-                DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-                    choices.forEach { option -> DropdownMenuItem(text = { Text(label(option), fontSize = 13.sp) }, onClick = { onSelect(option); expanded = false }) }
-                }
+            VoyagerChoiceField(choices.map { label(it) }, choices.indexOf(selected).coerceAtLeast(0)) {
+                onSelect(choices[it])
             }
         }
     }

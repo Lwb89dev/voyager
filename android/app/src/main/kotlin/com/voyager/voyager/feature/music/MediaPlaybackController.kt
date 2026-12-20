@@ -41,7 +41,7 @@ class MediaPlaybackController(private val context: Context) {
     }
 
     suspend fun next() = player().seekToNextMediaItem()
-    suspend fun previous() = player().seekToPreviousMediaItem()
+    suspend fun previous() = player().skipToPreviousTrack()
     suspend fun stop() = player().apply {
         stop()
         clearMediaItems()
@@ -94,4 +94,10 @@ class MediaPlaybackController(private val context: Context) {
                 .build(),
         )
         .build()
+}
+
+/** Match the Flutter transport: restart after three seconds, otherwise go back in the queue. */
+@UnstableApi
+internal fun Player.skipToPreviousTrack() {
+    if (currentPosition > 3_000L) seekTo(0L) else seekToPreviousMediaItem()
 }

@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
@@ -25,22 +26,30 @@ fun voyagerText(english: String, italian: String): String =
 @Composable
 fun VoyagerAppBar(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
     val colors = LocalVoyagerPalette.current
-    Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(56.dp)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(56.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
             IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, voyagerText("Back", "Indietro"), tint = colors.textPrimary, modifier = Modifier.size(24.dp))
             }
         }
-        Text(title, Modifier.weight(1f).padding(start = 16.dp), color = colors.textPrimary, fontSize = 20.sp,
+        Text(title, Modifier.weight(1f).padding(horizontal = 16.dp), color = colors.textPrimary, fontSize = 20.sp,
             lineHeight = 24.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         actions()
     }
 }
 
 @Composable
-fun VoyagerPage(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+fun VoyagerPage(
+    title: String,
+    onBack: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
+    contentWindowInsets: WindowInsets = WindowInsets.systemBars,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     VoyagerInputBarrier {
-        Column(Modifier.fillMaxSize().background(LocalVoyagerPalette.current.background).systemBarsPadding().imePadding()) {
+        Column(Modifier.fillMaxSize().background(LocalVoyagerPalette.current.background).windowInsetsPadding(contentWindowInsets).imePadding()) {
             VoyagerAppBar(title, onBack, actions)
             content()
         }
@@ -69,7 +78,7 @@ fun VoyagerNavigationRow(title: String, value: String, icon: ImageVector, onClic
             Icon(icon, null, tint = colors.accentLight, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
             Text(title, Modifier.weight(1f), color = colors.textPrimary, fontSize = 14.sp, lineHeight = 20.sp)
-            Text(value, Modifier.widthIn(max = 160.dp), color = colors.textSecondary, fontSize = 13.sp,
+            Text(value, Modifier.weight(1f, fill = false), color = colors.textSecondary, fontSize = 13.sp,
                 lineHeight = 18.57.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(Icons.Rounded.ChevronRight, null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
         }
@@ -84,7 +93,8 @@ fun VoyagerSettingSwitch(title: String, subtitle: String, checked: Boolean, onCh
             Text(title, Modifier.weight(1f), color = colors.textPrimary, fontSize = 14.sp, lineHeight = 20.sp)
             Switch(checked, onChange, colors = SwitchDefaults.colors(
                 checkedThumbColor = colors.accentLight, checkedTrackColor = colors.accent,
-                uncheckedThumbColor = colors.textSecondary, uncheckedTrackColor = colors.surfaceRaised))
+                uncheckedThumbColor = colors.textSecondary, uncheckedTrackColor = colors.surfaceRaised,
+                uncheckedBorderColor = if (colors.background.red < 0.5f) Color.White else Color.Black))
         }
         Text(subtitle, color = colors.textSecondary, fontSize = 12.sp, lineHeight = 16.8.sp)
     }

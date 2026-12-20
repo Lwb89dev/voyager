@@ -16,9 +16,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -132,7 +140,8 @@ private fun PodcastSubscriptionsScreen(
     onStop: () -> Unit,
 ) {
     val current = playback.current?.takeIf { it.source == MusicSource.PODCAST }
-    Column(modifier = Modifier.fillMaxSize().background(VoyagerColors.Ground).statusBarsPadding()) {
+    Column(modifier = Modifier.fillMaxSize().background(VoyagerColors.Ground)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
         if (current != null) {
             PodcastNowPlayingBar(
                 playback = playback,
@@ -158,7 +167,7 @@ private fun PodcastSubscriptionsScreen(
                     border = androidx.compose.foundation.BorderStroke(1.dp, VoyagerColors.Border),
                     colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = VoyagerColors.TextPrimary),
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null)
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(stringResource(R.string.voyager_add_podcast), modifier = Modifier.padding(start = 8.dp))
                 }
             }
@@ -175,6 +184,7 @@ private fun EmptyPodcasts(onAdd: () -> Unit, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(top = 16.dp),
             color = VoyagerColors.TextSecondary,
             fontSize = 20.sp,
+            lineHeight = 28.57.sp,
             textAlign = TextAlign.Center,
         )
         Button(
@@ -184,7 +194,7 @@ private fun EmptyPodcasts(onAdd: () -> Unit, modifier: Modifier = Modifier) {
             shape = RoundedCornerShape(14.dp),
         ) {
             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(28.dp))
-            Text(stringResource(R.string.voyager_add_podcast), modifier = Modifier.padding(start = 12.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.voyager_add_podcast), modifier = Modifier.padding(start = 12.dp), fontSize = 20.sp, lineHeight = 28.57.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -201,6 +211,7 @@ private fun PodcastSubscriptionRow(podcast: PodcastSubscription, onClick: () -> 
             modifier = Modifier.weight(1f).padding(start = 14.dp),
             color = VoyagerColors.TextPrimary,
             fontSize = 20.sp,
+            lineHeight = 28.57.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -221,8 +232,8 @@ private fun PodcastNowPlayingBar(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Podcasts, contentDescription = null, tint = VoyagerColors.AccentLight, modifier = Modifier.size(26.dp))
             Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(track.title, color = VoyagerColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.artist, color = VoyagerColors.TextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.title, color = VoyagerColors.TextPrimary, fontSize = 16.sp, lineHeight = 22.85.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.artist, color = VoyagerColors.TextSecondary, fontSize = 13.sp, lineHeight = 18.57.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             PodcastControl(stringResource(R.string.voyager_previous), Icons.Rounded.SkipPrevious, onPrevious)
             PodcastControl(
@@ -240,6 +251,7 @@ private fun PodcastNowPlayingBar(
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(6.dp).clip(RoundedCornerShape(4.dp)),
             color = VoyagerColors.AccentMid,
             trackColor = VoyagerColors.SurfaceRaised,
+            strokeCap = StrokeCap.Butt,
             gapSize = 0.dp,
             drawStopIndicator = {},
         )
@@ -268,9 +280,10 @@ private fun AddPodcastScreen(
     onSubscribe: (PodcastSubscription) -> Unit,
     onClose: () -> Unit,
 ) {
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var query by rememberSaveable { mutableStateOf("") }
     val byUrl = query.trim().startsWith("https://") || query.trim().startsWith("http://")
-    Column(modifier = Modifier.fillMaxSize().background(VoyagerColors.Ground).statusBarsPadding().navigationBarsPadding()) {
+    Column(modifier = Modifier.fillMaxSize().background(VoyagerColors.Ground).statusBarsPadding().navigationBarsPadding().imePadding()) {
         PodcastTopBar(title = stringResource(R.string.voyager_add_podcast), onClose = onClose)
         Row(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             TextField(
@@ -278,10 +291,10 @@ private fun AddPodcastScreen(
                 onValueChange = { query = it },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSubmit(query) }),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { keyboard?.hide(); onSubmit(query) }),
                 shape = RoundedCornerShape(12.dp),
-                placeholder = { Text(stringResource(R.string.voyager_search_or_feed_url)) },
+                placeholder = { Text(stringResource(R.string.voyager_search_or_feed_url), color = VoyagerColors.TextPrimary) },
                 colors = TextFieldDefaults.colors(
                     focusedTextColor = VoyagerColors.TextPrimary,
                     unfocusedTextColor = VoyagerColors.TextPrimary,
@@ -296,9 +309,9 @@ private fun AddPodcastScreen(
                     onSubmit(query)
                 },
                 enabled = !state.loading,
-                modifier = Modifier.padding(start = 12.dp),
+                modifier = Modifier.padding(start = 12.dp).widthIn(min = 64.dp),
                 shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(vertical = 16.dp, horizontal = 24.dp),
+                contentPadding = PaddingValues(vertical = 16.dp),
             ) {
                 Text(stringResource(if (byUrl) R.string.voyager_add else R.string.voyager_search))
             }
@@ -370,7 +383,7 @@ private fun PodcastEpisodeRow(episode: PodcastEpisode, onClick: () -> Unit) {
     ) {
         Icon(Icons.Rounded.PlayCircleOutline, contentDescription = null, tint = VoyagerColors.AccentLight, modifier = Modifier.size(30.dp))
         Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
-            Text(episode.title, color = VoyagerColors.TextPrimary, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(episode.title, color = VoyagerColors.TextPrimary, fontSize = 16.sp, lineHeight = 22.85.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val details = buildList {
                 episode.publishedEpochMs?.let {
                     val date = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
@@ -381,7 +394,7 @@ private fun PodcastEpisodeRow(episode: PodcastEpisode, onClick: () -> Unit) {
                     add(if (minutes >= 60) "${minutes / 60} h ${minutes % 60} min" else "$minutes min")
                 }
             }.joinToString(" · ")
-            if (details.isNotEmpty()) Text(details, modifier = Modifier.padding(top = 2.dp), color = VoyagerColors.TextSecondary, fontSize = 13.sp)
+            if (details.isNotEmpty()) Text(details, modifier = Modifier.padding(top = 2.dp), color = VoyagerColors.TextSecondary, fontSize = 13.sp, lineHeight = 18.57.sp)
         }
     }
 }

@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -64,7 +65,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
 import com.voyager.voyager.R
 import com.voyager.voyager.core.ui.AutomotiveButton
 import com.voyager.voyager.core.ui.VoyagerColors
@@ -121,21 +122,34 @@ fun MusicScreen(plugin: MusicPlugin) {
 @Composable
 private fun Artwork(track: MusicTrack, modifier: Modifier = Modifier) {
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        if (track.artworkUrl == null) {
-            Icon(
-                imageVector = Icons.Rounded.Album,
-                contentDescription = null,
-                tint = VoyagerColors.Border,
-                modifier = Modifier.size(140.dp),
-            )
+        MusicArtwork(track, compact = false,
+            modifier = Modifier.fillMaxSize().padding(16.dp).clip(RoundedCornerShape(20.dp)))
+    }
+}
+
+@Composable
+private fun MusicArtwork(track: MusicTrack, compact: Boolean, modifier: Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        val url = track.artworkUrl
+        if (url == null || !url.startsWith("http")) {
+            ArtworkPlaceholder(compact)
         } else {
-            AsyncImage(
-                model = track.artworkUrl,
+            SubcomposeAsyncImage(
+                model = url,
                 contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding(16.dp).clip(RoundedCornerShape(20.dp)),
+                contentScale = if (compact) ContentScale.Crop else ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+                error = { ArtworkPlaceholder(compact) },
             )
         }
+    }
+}
+
+@Composable
+private fun ArtworkPlaceholder(compact: Boolean) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Icon(Icons.Rounded.Album, contentDescription = null, tint = VoyagerColors.Border,
+            modifier = Modifier.size(if (compact) 48.dp else 140.dp))
     }
 }
 
@@ -150,6 +164,7 @@ private fun NowPlaying(track: MusicTrack, playback: PlaybackSnapshot, modifier: 
             text = track.title,
             color = VoyagerColors.TextPrimary,
             fontSize = 28.sp,
+            lineHeight = 40.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -159,6 +174,7 @@ private fun NowPlaying(track: MusicTrack, playback: PlaybackSnapshot, modifier: 
             modifier = Modifier.padding(top = 4.dp),
             color = VoyagerColors.TextSecondary,
             fontSize = 20.sp,
+            lineHeight = 28.57.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -178,6 +194,7 @@ private fun MusicProgress(playback: PlaybackSnapshot, modifier: Modifier = Modif
         modifier = modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
         color = VoyagerColors.AccentMid,
         trackColor = VoyagerColors.SurfaceRaised,
+        strokeCap = StrokeCap.Butt,
         gapSize = 0.dp,
         drawStopIndicator = {},
     )
@@ -225,20 +242,9 @@ private fun CompactMusicPlayer(
     onBrowse: () -> Unit,
 ) {
     Row(modifier = Modifier.fillMaxSize().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (track.artworkUrl == null) {
-            Box(modifier = Modifier.size(96.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Album, contentDescription = null, tint = VoyagerColors.Border, modifier = Modifier.size(48.dp))
-            }
-        } else {
-            AsyncImage(
-                model = track.artworkUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(96.dp).clip(RoundedCornerShape(14.dp)),
-            )
-        }
+        MusicArtwork(track, compact = true, modifier = Modifier.size(96.dp).clip(RoundedCornerShape(14.dp)))
         Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
-            Text(track.title, color = VoyagerColors.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track.title, color = VoyagerColors.TextPrimary, fontSize = 20.sp, lineHeight = 28.57.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(track.artist, color = VoyagerColors.TextSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             MusicProgress(playback = playback, modifier = Modifier.padding(top = 8.dp))
         }
