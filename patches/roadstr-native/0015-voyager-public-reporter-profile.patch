@@ -1,0 +1,169 @@
+--- a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
+@@ -77,7 +77,6 @@
+ import app.roadstr.core.network.SearchResponsePoint
+ import app.roadstr.feature.saved.NativeSavedPlacesStatus
+ import app.roadstr.feature.settings.NativeSettingsBooleanKey
+-import app.roadstr.core.protocol.nostr.NostrNip19
+ import app.roadstr.service.hazards.NativeOsmHazard
+ import app.roadstr.service.hazards.NativeOsmHazardKind
+ import app.roadstr.service.hazards.NativeOsmHazardService
+@@ -1081,13 +1080,16 @@
+         }
+         val profileSession = remember { NativeProfileSession() }
+         val profileState by profileSession.state.collectAsState()
+-        LaunchedEffect(profileState.revision, profileState.status, identityState, settingsState.values.profilePublic) {
++        var profileTargetPubkey by remember { mutableStateOf<String?>(null) }
++        LaunchedEffect(profileState.revision, profileState.status, profileState.ownProfile, identityState, settingsState.values.profilePublic) {
++            if (!profileState.ownProfile) return@LaunchedEffect
+             if (profileState.status == app.roadstr.feature.profile.NativeProfileStatus.Loading ||
+                 profileState.status == app.roadstr.feature.profile.NativeProfileStatus.LoggedOut
+             ) {
+                 val pubkey = identityState.pubkeyHex
+                 val flavor = identityState.flavor
+                 if (identityState.loggedIn && pubkey != null && flavor != null) {
++                    profileTargetPubkey = pubkey
+                     val metadata = profileMetadata ?: identityGateway?.fetchProfileMetadata(pubkey)
+                     profileSession.showProfile(
+                         revision = profileState.revision,
+@@ -1164,7 +1166,7 @@
+         )
+         // The account's own reports and zap balance come from the relays after the
+         // profile is up, so the screen opens at once and fills in.
+-        var myReports by remember { mutableStateOf<List<NativeRoadEvent>>(emptyList()) }
++        var profileReportEvents by remember { mutableStateOf<Map<String, NativeRoadEvent>>(emptyMap()) }
+         var reportsLoadedFor by remember { mutableLongStateOf(-1L) }
+         LaunchedEffect(profileState.revision, profileState.status, identityState.pubkeyHex) {
+             val ownerPubkey = identityState.pubkeyHex ?: return@LaunchedEffect
+@@ -1209,13 +1211,84 @@
+                 val zapped = async { bridge.zaps?.balanceMsat(ownerPubkey) }
+                 reports.await() to zapped.await()
+             }
+-            myReports = events
++            profileReportEvents = events.associateBy(NativeRoadEvent::id)
+             profileSession.showProfile(
+                 snapshot.revision,
+                 input(events, false, balance),
+                 System.currentTimeMillis() / 1_000L,
+             )
+         }
++        LaunchedEffect(profileState.revision, profileState.status, profileState.ownProfile, profileTargetPubkey, nostrHost) {
++            val snapshot = profileState
++            if (snapshot.ownProfile || snapshot.status != app.roadstr.feature.profile.NativeProfileStatus.Loading) {
++                return@LaunchedEffect
++            }
++            val pubkey = profileTargetPubkey ?: return@LaunchedEffect
++            val bridge = nostrHost?.nostr
++            val isPublic = bridge?.visibility?.fetch(pubkey) == true
++            if (!isPublic) {
++                profileReportEvents = emptyMap()
++                profileSession.showProfile(
++                    snapshot.revision,
++                    app.roadstr.feature.profile.NativeProfileInput(
++                        pubkeyHex = pubkey,
++                        ownProfile = false,
++                        profilePublic = false,
++                    ),
++                    System.currentTimeMillis() / 1_000L,
++                )
++                return@LaunchedEffect
++            }
++            val metadata = bridge?.profileLookup?.invoke(pubkey)
++            val reportsService = bridge?.userReports
++            profileSession.showProfile(
++                snapshot.revision,
++                app.roadstr.feature.profile.NativeProfileInput(
++                    pubkeyHex = pubkey,
++                    ownProfile = false,
++                    profilePublic = true,
++                    displayName = metadata?.displayName,
++                    name = metadata?.name,
++                    pictureUrl = metadata?.pictureUrl,
++                    reportsLoading = reportsService != null,
++                ),
++                System.currentTimeMillis() / 1_000L,
++            )
++            val (events, balance) = coroutineScope {
++                val reports = async { reportsService?.userEvents(pubkey).orEmpty() }
++                val zapped = async { bridge?.zaps?.balanceMsat(pubkey) }
++                reports.await() to zapped.await()
++            }
++            if (profileSession.state.value.revision == snapshot.revision &&
++                profileSession.state.value.status == app.roadstr.feature.profile.NativeProfileStatus.Ready
++            ) {
++                profileReportEvents = events.associateBy(NativeRoadEvent::id)
++                profileSession.showProfile(
++                    snapshot.revision,
++                    app.roadstr.feature.profile.NativeProfileInput(
++                        pubkeyHex = pubkey,
++                        ownProfile = false,
++                        profilePublic = true,
++                        displayName = metadata?.displayName,
++                        name = metadata?.name,
++                        pictureUrl = metadata?.pictureUrl,
++                        reports = events.map { event ->
++                            app.roadstr.feature.profile.NativeProfileReportInput(
++                                id = event.id,
++                                category = event.category,
++                                createdAtSeconds = event.createdAt,
++                                comment = event.comment,
++                                confirmations = event.confirmations,
++                                denials = event.denials,
++                            )
++                        },
++                        reportsLoading = false,
++                        balanceMsat = balance,
++                    ),
++                    System.currentTimeMillis() / 1_000L,
++                )
++            }
++        }
+         // Every panel that prints a distance or a speed follows the units switch:
+         // each session was created metric and only ever told otherwise here.
+         LaunchedEffect(settingsState.values.imperialUnits) {
+@@ -2385,6 +2458,7 @@
+                             }
+                             null -> Unit
+                             NativeHomeAction.Profile -> {
++                                profileTargetPubkey = identityState.pubkeyHex
+                                 val revision = profileState.revision.coerceAtLeast(0L) + 1L
+                                 profileSession.begin(revision, ownProfile = true)
+                             }
+@@ -3554,12 +3628,8 @@
+                         bunkerDialogVisible = true
+                     },
+                     onCopyNpub = {
+-                        identityState.pubkeyHex?.let { pubkey ->
+-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+-                            clipboard.setPrimaryClip(
+-                                ClipData.newPlainText("npub", NostrNip19.encodePublicKey(pubkey)),
+-                            )
+-                        }
++                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
++                        clipboard.setPrimaryClip(ClipData.newPlainText("npub", it))
+                     },
+                     onVisibilityChanged = { revision, profilePublic ->
+                         profileSession.updateVisibility(revision, profilePublic)
+@@ -3571,7 +3641,7 @@
+                         nostrHost?.visibilityChanged(profilePublic)
+                     },
+                     onReportSelected = { id ->
+-                        myReports.firstOrNull { it.id == id }?.let { event ->
++                        profileReportEvents[id]?.let { event ->
+                             profileSession.hide(profileState.revision)
+                             cameraSession.focus(
+                                 NativeMapPoint(event.latitude, event.longitude),
+@@ -3901,7 +3971,12 @@
+                     onSpeedChanged = roadEventSession::updateSpeed,
+                     onSubmit = { revision -> nostrHost?.reports?.submit(revision) },
+                     onOpenReporter = {
+-                        roadEventState.detail?.reporterNpub?.let { npub -> onOpenExternal("nostr:$npub") }
++                        roadEventState.detail?.pubkey?.let { pubkey ->
++                            profileTargetPubkey = pubkey
++                            profileReportEvents = emptyMap()
++                            val revision = profileState.revision.coerceAtLeast(0L) + 1L
++                            profileSession.begin(revision, ownProfile = pubkey == identityState.pubkeyHex)
++                        }
+                     },
+                     onVote = { _, stillThere ->
+                         roadEventState.detail?.id?.let { id -> nostrHost?.reports?.vote(id, stillThere) }
