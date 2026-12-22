@@ -47,6 +47,41 @@ class VoyagerLegacySnapshotMapperTest {
         assertTrue("music:secondary_backend" !in snapshot.unsupportedData)
     }
 
+    @Test
+    fun importsFlutterPlacesInOrderWithoutReportingRecognizedKeys() {
+        val history = (1..5).map { """{"label":"Stop $it","lat":$it,"lon":-3.5}""" }
+        val snapshot = VoyagerLegacySnapshotMapper.map(mapOf(
+            "searchHistory" to history,
+            "parking_position" to """{"lat":41.9,"lon":12.5,"ts":1234567890123}""",
+            "themeId" to 1,
+            "favorites" to emptyList<String>(),
+            "voyager_vosk_model_path" to null,
+        ))
+        assertTrue(snapshot.unsupportedData.isEmpty())
+        assertEquals((1..5).map { "Stop $it" }, snapshot.searchHistory.map { it.label })
+        assertEquals(-3.5, snapshot.searchHistory.first().longitude, 0.0)
+        val parking = requireNotNull(snapshot.parking)
+        assertEquals(41.9, parking.point.latitude, 0.0)
+        assertEquals(12.5, parking.point.longitude, 0.0)
+        assertEquals(1234567890123L, parking.savedAtEpochMillis)
+        assertTrue("Stop 1" !in snapshot.toString())
+    }
+
+    @Test
+    fun malformedLocationsAndOverflowAreReportedWithoutExposingUserInput() {
+        val valid = (1..6).map { """{"label":"Stop $it","lat":$it,"lon":0}""" }
+        val snapshot = VoyagerLegacySnapshotMapper.map(mapOf(
+            "searchHistory" to listOf("invalid", """{"label":"invalid","lat":91,"lon":0}""") + valid,
+            "parking_position" to """{"lat":0,"lon":181}""",
+            "voyager_unrecognized_personal_label" to "ignored",
+            "voyager_vosk_model_path" to "/untrusted/path",
+        ))
+        assertEquals((1..5).map { "Stop $it" }, snapshot.searchHistory.map { it.label })
+        assertEquals(null, snapshot.parking)
+        assertEquals(setOf("roadstr:search_history_partial", "roadstr:parking_invalid",
+            "voyager:other_settings", "voyager:model_path"), snapshot.unsupportedData)
+    }
+
     private fun fixture(): ByteArray = requireNotNull(
         javaClass.getResourceAsStream("/legacy/settings.hive"),
     ).use { it.readBytes() }

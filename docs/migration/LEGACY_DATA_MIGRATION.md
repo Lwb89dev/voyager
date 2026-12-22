@@ -30,24 +30,18 @@ The first native startup runs the import on an IO coroutine before displaying Ro
 
 A crash before the marker leaves the import eligible for a complete retry. Legacy files are never deleted, truncated, compacted or re-encrypted by this process. A read, write or verification failure displays retry and an explicit continue-without-importing choice. Unsupported categories are displayed after a successful import and also recorded with the marker.
 
-## Version 1 scope
+## Version 3 scope
 
-Version 1 imports data that the native runtime can already consume and verify:
+The current importer validates the Hive snapshot, writes each supported value to its native owner, reopens the destination stores for comparison, and records the completion marker last. Existing native choices are kept when a destination already has data. Imported categories include:
 
-- The active Navidrome or Jellyfin configuration, including credentials, into the Keystore-backed music store. Navidrome keeps the legacy application's precedence when both are configured.
-- Podcast subscriptions.
-- Equalizer enablement, preset and custom gains into the persistent native equalizer store.
-- Night dimming and volume-key remapping.
-- Legacy onboarding completion.
+- Both complete Navidrome and Jellyfin configurations, podcast subscriptions, equalizer settings and music folder filters.
+- Typed Voyager map preferences such as units, language, map theme/engine, cursor, voice and display settings, plus automotive dimming and volume-key settings.
+- Onboarding and disclaimer completion, light theme and collapsed chrome.
+- Saved places, bounded search history, parking position and a valid legacy Nostr identity through the existing protected identity store.
 
-The following are explicitly reported and left only in the original files for a later migration version:
+Unknown Voyager settings and opaque model-path hints are reported by bounded category only. Roadstr profile categories that have no compatible native owner, such as relay, wallet, sync and report state, remain in the legacy box. Model files, downloaded packages and active playback queues are not copied as raw encrypted values. Completed or skipped imports are not run again, so later-cleared native data is not silently resurrected from Hive.
 
-- Roadstr's shared settings, saved places, history, reports, identity, relay/wallet/sync state and other profile data (`roadstr:profile_pending`).
-- A secondary configured music backend, because the current native music store holds one active configuration (`music:secondary_backend`).
-- Music folder filters, model paths, light-theme/chrome preferences and unknown `voyager_` keys.
-- Feed/model/package files and active playback queues. These need separate path/format validation; raw encrypted storage is never copied blindly.
-
-An imported legacy Nostr private key is outside version 1 and is never written to Voyager's music or preferences stores. The future Roadstr profile import must apply the logged-out-with-notice policy for the deprecated pasted-`nsec` login.
+The marker is version 3. Older prose in this document that describes the first migration scope has been superseded by this section. The importer does not delete or rewrite the Flutter Hive box.
 
 ## Automated evidence
 
@@ -56,9 +50,9 @@ The test fixture at `android/app/src/test/resources/legacy/settings.hive` was ge
 ## Still unverified
 
 - RSA unwrap and value decryption against Android Keystore on a physical device.
-- Upgrade from a signed legacy Voyager APK with realistic credentials and subscriptions.
+- Upgrade from a signed legacy Voyager APK with production signing identity and real installation history.
 - Crash interruption at each native write boundary on device.
 - Every legacy secure-storage variant that may exist in the installed base.
-- Roadstr profile import and asset/package reuse.
+- Roadstr relay, wallet, sync and report state, plus downloaded asset/package reuse.
 
 These checks must not be inferred from the JVM fixture tests.

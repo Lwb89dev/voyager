@@ -1,5 +1,6 @@
 package com.voyager.voyager.feature.phone
 
+import android.os.Build
 import android.telecom.Call
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -9,6 +10,10 @@ data class CallInfo(
     val ringing: Boolean,
     val displayName: String? = null,
 )
+
+@Suppress("DEPRECATION")
+private val Call.currentState: Int
+    get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) details.state else state
 
 object CallStateBus {
     private var external: CallInfo? = null
@@ -47,7 +52,7 @@ object CallStateBus {
 
     fun answer(): Boolean {
         val call = synchronized(this) {
-            calls.keys.lastOrNull { it.details.state == Call.STATE_RINGING }
+            calls.keys.lastOrNull { it.currentState == Call.STATE_RINGING }
         } ?: return false
         call.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY)
         refresh()
@@ -67,11 +72,11 @@ object CallStateBus {
         _state.value = call?.let {
             CallInfo(
                 number = it.details.handle?.schemeSpecificPart.orEmpty(),
-                ringing = it.details.state == Call.STATE_RINGING,
+                ringing = it.currentState == Call.STATE_RINGING,
                 displayName = it.details.callerDisplayName?.toString()?.takeIf(String::isNotBlank),
             )
         } ?: external
     }
 
-    private fun currentCall(): Call? = calls.keys.lastOrNull { it.details.state != Call.STATE_DISCONNECTED }
+    private fun currentCall(): Call? = calls.keys.lastOrNull { it.currentState != Call.STATE_DISCONNECTED }
 }

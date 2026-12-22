@@ -6,20 +6,28 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,6 +42,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,25 +53,30 @@ import com.voyager.voyager.core.ui.VoyagerColors
 @Composable
 fun PhoneScreen(plugin: PhonePlugin, compact: Boolean = false) {
     val call by plugin.state.collectAsStateWithLifecycle()
-    val messages by plugin.messages.collectAsStateWithLifecycle()
-    val consent by plugin.messageConsent.collectAsStateWithLifecycle()
-    val access by plugin.messageAccess.collectAsStateWithLifecycle()
     val current = call
-    if (current == null) {
-        MessagePane(
-            messages = if (compact) messages.take(1) else messages,
-            consent = consent,
-            access = access,
-            compact = compact,
-        )
-        return
+    ProvideTextStyle(LocalTextStyle.current.copy(lineHeightStyle = LineHeightStyle(
+        alignment = LineHeightStyle.Alignment.Center,
+        trim = LineHeightStyle.Trim.None,
+        mode = LineHeightStyle.Mode.Fixed,
+    ))) {
+        if (current != null) {
+            CallCard(plugin, current, compact)
+        } else if (!compact) {
+            // The overlay can outlive the call by a frame. Never put messages over the map.
+            val messages by plugin.messages.collectAsStateWithLifecycle()
+            MessagePane(messages)
+        }
     }
+}
+
+@Composable
+private fun CallCard(plugin: PhonePlugin, current: CallInfo, compact: Boolean) {
     Column(
         modifier = Modifier
             .then(if (compact) Modifier else Modifier.fillMaxSize())
             .background(VoyagerColors.Surface, RoundedCornerShape(if (compact) 20.dp else 0.dp))
             .then(if (compact) Modifier.border(1.dp, VoyagerColors.Accent, RoundedCornerShape(20.dp)) else Modifier)
-            .padding(if (compact) 16.dp else 24.dp),
+            .padding(if (compact) 17.dp else 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = if (compact) Arrangement.Top else Arrangement.Center,
     ) {
@@ -70,6 +84,7 @@ fun PhoneScreen(plugin: PhonePlugin, compact: Boolean = false) {
             text = current.displayName?.takeIf(String::isNotBlank) ?: current.number.ifBlank { stringResource(R.string.voyager_unknown_caller) },
             color = VoyagerColors.TextPrimary,
             fontSize = if (compact) 26.sp else 44.sp,
+            lineHeight = if (compact) 37.sp else 63.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -81,7 +96,7 @@ fun PhoneScreen(plugin: PhonePlugin, compact: Boolean = false) {
             CallAction(
                 icon = Icons.Rounded.CallEnd,
                 color = VoyagerColors.Error,
-                label = stringResource(R.string.voyager_reject_call),
+                label = stringResource(if (current.ringing) R.string.voyager_reject_call else R.string.voyager_end_call),
                 onClick = { plugin.reject() },
             )
             if (current.ringing) {
@@ -97,28 +112,25 @@ fun PhoneScreen(plugin: PhonePlugin, compact: Boolean = false) {
 }
 
 @Composable
-private fun MessagePane(
-    messages: List<MessagePreview>,
-    consent: Boolean,
-    access: Boolean,
-    compact: Boolean,
-) {
-    val text = if (messages.isEmpty()) stringResource(R.string.voyager_no_messages) else null
-    if (text != null) {
-        Box(Modifier.fillMaxSize().background(VoyagerColors.Ground), contentAlignment = Alignment.Center) {
-            Text(text, color = VoyagerColors.TextSecondary, fontSize = 20.sp)
+private fun MessagePane(messages: List<MessagePreview>) {
+    val pane = Modifier.fillMaxSize().background(VoyagerColors.Ground)
+    if (messages.isEmpty()) {
+        Box(pane, contentAlignment = Alignment.Center) {
+            Text(stringResource(R.string.voyager_no_messages), color = VoyagerColors.TextSecondary,
+                fontSize = 20.sp, lineHeight = 29.sp)
         }
         return
     }
-    androidx.compose.foundation.lazy.LazyColumn(
-        Modifier.fillMaxSize().background(VoyagerColors.Ground).statusBarsPadding(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+    LazyColumn(
+        pane.statusBarsPadding().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(messages.size) { index ->
             val message = messages[index]
             Column(Modifier.fillMaxWidth().background(VoyagerColors.Surface, RoundedCornerShape(16.dp)).padding(16.dp)) {
-                Text(message.sender, color = VoyagerColors.AccentLight, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
+                Text(message.sender, color = VoyagerColors.AccentLight, fontSize = 20.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.size(6.dp))
                 Text(message.body, color = VoyagerColors.TextPrimary, fontSize = 20.sp, lineHeight = 28.sp,
                     maxLines = 3, overflow = TextOverflow.Ellipsis)
             }

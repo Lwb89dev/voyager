@@ -1,10 +1,15 @@
 package com.voyager.voyager.legacy.migration
 
+import app.roadstr.core.search.SearchHistoryEntry
+import app.roadstr.core.search.SearchHistoryProtocol
+import app.roadstr.feature.saved.NativeParkingPosition
+import app.roadstr.feature.saved.NativeSavedPlacesProtocol
 import com.voyager.voyager.core.network.ServerUrlPolicy
 import com.voyager.voyager.feature.music.EqualizerPreset
 import com.voyager.voyager.feature.music.EqualizerSettings
 import com.voyager.voyager.feature.music.MusicBackend
 import com.voyager.voyager.feature.music.MusicConfiguration
+import com.voyager.voyager.feature.music.MusicConfigurationCodec
 import com.voyager.voyager.feature.podcast.PodcastSubscription
 
 data class VoyagerLegacySnapshot(
@@ -23,6 +28,8 @@ data class VoyagerLegacySnapshot(
     val nativePreferences: Map<String, Any> = emptyMap(),
     val favorites: List<app.roadstr.feature.saved.NativeSavedPlace> = emptyList(),
     val identity: LegacyNostrIdentity? = null,
+    val searchHistory: List<SearchHistoryEntry> = emptyList(),
+    val parking: NativeParkingPosition? = null,
 ) {
     override fun toString(): String =
         "VoyagerLegacySnapshot(podcasts=${podcasts.size}, unsupported=$unsupportedData)"
@@ -31,11 +38,25 @@ data class VoyagerLegacySnapshot(
 object VoyagerLegacySnapshotMapper {
     fun map(values: Map<String, Any?>): VoyagerLegacySnapshot {
         val unsupported = linkedSetOf<String>()
-        values.keys.filter { it.startsWith("voyager_") && it !in SUPPORTED_KEYS }
-            .forEach { unsupported += "hive:$it" }
-        if (values.keys.any { !it.startsWith("voyager_") }) unsupported += "roadstr:profile_pending"
+        // A Hive key can contain user input. Report bounded categories, never raw keys or paths.
+        values.forEach { (key, value) ->
+            if (value == null || key in SUPPORTED_KEYS || key in LegacyUiPreferences.supportedKeys) return@forEach
+            unsupported += when {
+                key in MODEL_PATH_KEYS -> "voyager:model_path"
+                key.startsWith("voyager_") -> "voyager:other_settings"
+                else -> "roadstr:profile_pending"
+            }
+        }
+        val rawHistory = values[SearchHistoryProtocol.STORAGE_KEY]
+        val history = SearchHistoryProtocol.decodeStored(rawHistory).take(SearchHistoryProtocol.MAX_STORED_ITEMS)
+        if (rawHistory != null && (rawHistory !is List<*> || history.size != rawHistory.size)) {
+            unsupported += "roadstr:search_history_partial"
+        }
+        val rawParking = values["parking_position"]
+        val parking = NativeSavedPlacesProtocol.decodeParking(rawParking as? String)
+        if (rawParking != null && parking == null) unsupported += "roadstr:parking_invalid"
         val backends = musicConfigurations(values)
-        val music = backends.firstOrNull { com.voyager.voyager.feature.music.MusicConfigurationCodec.complete(it) } ?: MusicConfiguration()
+        val music = backends.firstOrNull { MusicConfigurationCodec.complete(it) } ?: MusicConfiguration()
         val podcasts = podcastSubscriptions(values["voyager_podcast_subscriptions"])
         val gains = values["voyager_eq_gains"]?.let { raw ->
             require(raw is List<*> && raw.size <= MAX_EQUALIZER_BANDS) { "Invalid equalizer gains" }
@@ -68,6 +89,8 @@ object VoyagerLegacySnapshotMapper {
             disclaimerAccepted = boolean(values, "voyager_disclaimer_v1", false),
             nativePreferences = LegacyUiPreferences.map(values),
             favorites = favorites(values["favorites"]),
+            searchHistory = history,
+            parking = parking,
         )
     }
 
@@ -85,7 +108,7 @@ object VoyagerLegacySnapshotMapper {
             userId = optionalString(values, "voyager_jellyfin_user_id").orEmpty(),
         )
         return listOf(navidrome, jellyfin).map { configuration ->
-            if (com.voyager.voyager.feature.music.MusicConfigurationCodec.complete(configuration)) {
+            if (MusicConfigurationCodec.complete(configuration)) {
                 configuration.copy(endpoint = ServerUrlPolicy.requireAllowed(configuration.endpoint, allowLanHttp = true).toString())
             } else configuration
         }
@@ -135,7 +158,11 @@ object VoyagerLegacySnapshotMapper {
 
     private const val MAX_EQUALIZER_BANDS = 32
     private const val MAX_PODCASTS = 500
+    private val MODEL_PATH_KEYS = setOf("voyager_vosk_model_path", "voyager_kokoro_model_path")
     private val SUPPORTED_KEYS = setOf(
+        SearchHistoryProtocol.STORAGE_KEY,
+        "parking_position",
+        "favorites",
         "voyager_disclaimer_v1",
         "voyager_chrome_collapsed",
         "voyager_light_theme",

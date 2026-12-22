@@ -2,4 +2,6 @@
 <resources>
     <string name="voyager_route_remove_stop">Rimuovi tappa</string>
     <string name="voyager_route_reorder_stop">Riordina tappa</string>
+    <string name="voyager_waypoint_unavailable">Impossibile aggiungere la tappa ora. Controlla il GPS e il limite di quattro tappe.</string>
+    <string name="voyager_waypoint_failed">Tappa non aggiunta. La navigazione prosegue sul percorso precedente.</string>
 </resources>

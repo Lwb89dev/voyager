@@ -2,4 +2,6 @@
 <resources>
     <string name="voyager_route_remove_stop">Remove stop</string>
     <string name="voyager_route_reorder_stop">Reorder stop</string>
+    <string name="voyager_waypoint_unavailable">Cannot add a stop right now. Check GPS and the four-stop limit.</string>
+    <string name="voyager_waypoint_failed">Could not add the stop. Continuing on the previous route.</string>
 </resources>

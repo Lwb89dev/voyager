@@ -18,8 +18,14 @@ class VoyagerSmsListener(private val context: Context) : Closeable {
             if (intent?.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION || !permitted()) return
             val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent).orEmpty()
             if (parts.isEmpty()) return
-            val preview = messagePreviewOrNull(true, true, parts[0].displayOriginatingAddress,
-                parts.joinToString("") { it.displayMessageBody.orEmpty() }, System.currentTimeMillis()) ?: return
+            val preview = messagePreviewOrNull(
+                consent = MessagePreviewHub.accepts(MessageSource.SMS),
+                messaging = true,
+                title = parts[0].displayOriginatingAddress,
+                text = parts.joinToString("") { it.displayMessageBody.orEmpty() },
+                atEpochMs = System.currentTimeMillis(),
+                source = MessageSource.SMS,
+            ) ?: return
             MessagePreviewHub.add(preview)
         }
     }

@@ -41,6 +41,7 @@ class VoyagerPhoneListener(private val context: Context) : Closeable {
 
     fun refresh() {
         val allowed = permitted(Manifest.permission.READ_PHONE_STATE) &&
+            permitted(Manifest.permission.ANSWER_PHONE_CALLS) &&
             context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
         if (allowed && !registered) registered = runCatching {
             telephony?.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)

@@ -65,10 +65,11 @@
     <string name="voyager_active_call">Chiamata attiva</string>
     <string name="voyager_answer_call">Rispondi</string>
     <string name="voyager_reject_call">Rifiuta</string>
+    <string name="voyager_end_call">Termina chiamata</string>
     <string name="voyager_message_previews">Anteprime messaggi</string>
     <string name="voyager_message_previews_why">Tiene in memoria pochi messaggi in arrivo per questo viaggio. Non salva nulla.</string>
     <string name="voyager_messages_need_consent">Le anteprime dei messaggi sono disattivate</string>
-    <string name="voyager_messages_need_access">Attiva l’accesso alle notifiche per Voyager. Il permesso SMS non viene usato.</string>
+    <string name="voyager_messages_need_access">Consenti gli SMS o attiva l’accesso alle notifiche per Voyager.</string>
     <string name="voyager_no_messages">Nessun messaggio</string>
     <string name="voyager_message_sender">Messaggio</string>
     <string name="voyager_continue">Continua</string>

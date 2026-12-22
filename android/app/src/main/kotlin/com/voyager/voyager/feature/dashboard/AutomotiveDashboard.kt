@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
@@ -47,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -100,7 +102,11 @@ fun AutomotiveDashboard(
         .maxByOrNull { it.manifest.overlayPriority }
     val density = LocalDensity.current
     val systemBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
-    val reserved = if (chromeVisible) (if (collapsed) 52.dp else 84.dp) + systemBottom else 0.dp
+    val imeHeight = WindowInsets.ime.getBottom(density)
+    val mapInputNeedsSpace = activeId == NavigationPlugin.ID && imeHeight > 0 &&
+        LocalWindowInfo.current.containerSize.height - imeHeight < with(density) { 300.dp.roundToPx() }
+    val showBar = chromeVisible && !mapInputNeedsSpace
+    val reserved = if (showBar) (if (collapsed) 52.dp else 84.dp) + systemBottom else 0.dp
 
     Box(modifier = Modifier.fillMaxSize().imePadding().background(VoyagerColors.Ground)
         .then(if (contentObscured) Modifier.clearAndSetSemantics {} else Modifier)) {
@@ -140,7 +146,7 @@ fun AutomotiveDashboard(
                 }
             }
 
-            AutomotiveButtonBar(
+            if (showBar) AutomotiveButtonBar(
                 plugins = visible.filter { it.manifest.canBeFullscreen },
                 activeId = activeId,
                 drivingState = drivingState,

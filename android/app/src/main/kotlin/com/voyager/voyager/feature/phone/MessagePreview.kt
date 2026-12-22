@@ -4,10 +4,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class MessageSource { SMS, NOTIFICATION }
+
 data class MessagePreview(
     val sender: String,
     val body: String,
     val atEpochMs: Long,
+    val source: MessageSource = MessageSource.NOTIFICATION,
 )
 
 enum class MessageReadiness {
@@ -28,62 +31,52 @@ object MessagePreviewHub {
 
     private val _messages = MutableStateFlow<List<MessagePreview>>(emptyList())
     val messages: StateFlow<List<MessagePreview>> = _messages.asStateFlow()
-    private val _consent = MutableStateFlow(false)
-    val consent: StateFlow<Boolean> = _consent.asStateFlow()
-    private val _connected = MutableStateFlow(false)
-    val connected: StateFlow<Boolean> = _connected.asStateFlow()
-
-    fun setConsent(enabled: Boolean) {
-        _consent.value = enabled
-        if (!enabled) clear()
-    }
-
+    private var notificationConsent = false
     private var notificationConnected = false
     private var smsConnected = false
-    fun setConnected(connected: Boolean) {
-        notificationConnected = connected
-        _connected.value = notificationConnected || smsConnected
-    }
-    fun setSmsConnected(connected: Boolean) {
-        smsConnected = connected
-        _connected.value = notificationConnected || smsConnected
+
+    fun setNotificationConsent(enabled: Boolean) {
+        notificationConsent = enabled
+        if (!enabled) discard(MessageSource.NOTIFICATION)
     }
 
-    fun clear() {
-        _messages.value = emptyList()
+    fun setNotificationConnected(connected: Boolean) {
+        notificationConnected = connected
+        if (!connected) discard(MessageSource.NOTIFICATION)
+    }
+
+    fun setSmsConnected(connected: Boolean) {
+        smsConnected = connected
+        if (!connected) discard(MessageSource.SMS)
+    }
+
+    private fun discard(source: MessageSource) {
+        _messages.value = _messages.value.filterNot { it.source == source }
+    }
+
+    fun accepts(source: MessageSource): Boolean = when (source) {
+        MessageSource.SMS -> smsConnected
+        MessageSource.NOTIFICATION -> notificationConsent && notificationConnected
     }
 
     fun add(preview: MessagePreview) {
-        if (!_consent.value) return
+        if (!accepts(preview.source)) return
         _messages.value = (listOf(preview) + _messages.value).take(MAX_RETAINED)
     }
 
     fun readiness(): MessageReadiness = when {
-        !_consent.value -> MessageReadiness.DISABLED
-        !_connected.value -> MessageReadiness.UNBOUND
+        !smsConnected && !notificationConsent -> MessageReadiness.DISABLED
+        !smsConnected && !notificationConnected -> MessageReadiness.UNBOUND
         _messages.value.isEmpty() -> MessageReadiness.EMPTY
         else -> MessageReadiness.READY
     }
 
     fun readAloudText(): String? {
         if (readiness() != MessageReadiness.READY) return null
-        val latest = _messages.value.first()
+        val latest = _messages.value.firstOrNull() ?: return null
         val sender = latest.sender.ifBlank { "Message" }
         return "$sender. ${latest.body}".take(240)
     }
-}
-
-/**
- * The newest preview when it is not the one already shown to the driver.
- * A full inbox stays at [MessagePreviewHub.MAX_RETAINED], so size alone cannot
- * tell a new message from the previous list.
- */
-internal fun newestUnseenMessage(
-    previous: MessagePreview?,
-    current: List<MessagePreview>,
-): MessagePreview? {
-    val newest = current.firstOrNull() ?: return null
-    return newest.takeIf { it != previous }
 }
 
 fun messagePreviewOrNull(
@@ -92,6 +85,7 @@ fun messagePreviewOrNull(
     title: String?,
     text: String?,
     atEpochMs: Long,
+    source: MessageSource = MessageSource.NOTIFICATION,
 ): MessagePreview? {
     if (!consent || !messaging) return null
     val body = sanitize(text, MessagePreviewHub.MAX_BODY)
@@ -100,6 +94,7 @@ fun messagePreviewOrNull(
         sender = sanitize(title, MessagePreviewHub.MAX_SENDER),
         body = body,
         atEpochMs = atEpochMs,
+        source = source,
     )
 }
 

@@ -65,10 +65,11 @@
     <string name="voyager_active_call">Active call</string>
     <string name="voyager_answer_call">Answer</string>
     <string name="voyager_reject_call">Reject</string>
+    <string name="voyager_end_call">End call</string>
     <string name="voyager_message_previews">Message previews</string>
     <string name="voyager_message_previews_why">Keeps a few incoming messages in memory for this drive. Nothing is saved.</string>
     <string name="voyager_messages_need_consent">Message previews are off</string>
-    <string name="voyager_messages_need_access">Turn on notification access for Voyager. SMS permission is not used.</string>
+    <string name="voyager_messages_need_access">Allow SMS or enable notification access for Voyager.</string>
     <string name="voyager_no_messages">No messages</string>
     <string name="voyager_message_sender">Message</string>
     <string name="voyager_continue">Continue</string>

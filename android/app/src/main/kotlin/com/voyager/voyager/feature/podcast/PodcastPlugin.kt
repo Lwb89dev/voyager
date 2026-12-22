@@ -266,11 +266,7 @@ class PodcastPlugin(
     private suspend fun onPlaybackSnapshot(snapshot: PlaybackSnapshot) {
         val previous = lastPodcastPlayback
         val current = snapshot.current?.takeIf { it.source == MusicSource.PODCAST }
-        if (previous?.current != null &&
-            (previous.current?.id != current?.id || (previous.isPlaying && !snapshot.isPlaying))
-        ) {
-            persistPlayback(previous)
-        }
+        podcastPositionToSave(previous, snapshot)?.let { persistPlayback(it) }
         if (current != null && snapshot.isPlaying) {
             val sameEpisode = previous?.takeIf { it.current?.id == current.id }
             val seekedBack = sameEpisode != null && snapshot.positionMs + 1_000 < sameEpisode.positionMs
@@ -313,5 +309,15 @@ class PodcastPlugin(
     companion object {
         const val ID = "podcast"
         private const val POSITION_SAVE_INTERVAL_MS = 10_000L
+    }
+}
+
+/** A pause has a more recent position than the last one-second tick. A queue change belongs to the old episode. */
+internal fun podcastPositionToSave(previous: PlaybackSnapshot?, next: PlaybackSnapshot): PlaybackSnapshot? {
+    val episode = previous?.current?.takeIf { it.source == MusicSource.PODCAST } ?: return null
+    return when {
+        next.current?.source != MusicSource.PODCAST || next.current.id != episode.id -> previous
+        previous.isPlaying && !next.isPlaying -> next
+        else -> null
     }
 }

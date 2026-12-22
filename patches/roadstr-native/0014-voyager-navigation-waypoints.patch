@@ -1,0 +1,337 @@
+--- a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
+@@ -1258,6 +1258,22 @@
+             NativeActiveNavigationSession(navigationHudSession, routeSession)
+         }
+         val activeNavigationState by activeNavigationSession.state.collectAsState()
++        var waypointSearch by remember { mutableStateOf<Long?>(null) }
++        var pendingWaypoint by remember { mutableStateOf<Long?>(null) }
++        LaunchedEffect(searchState.status, activeNavigationState.active) {
++            if (searchState.status == NativeSearchUiStatus.Hidden) waypointSearch = null
++            if (!activeNavigationState.active && waypointSearch != null) journeyCoordinator?.dismissSearch()
++        }
++        LaunchedEffect(pendingWaypoint, activeNavigationState.rerouting, activeNavigationState.revision) {
++            val requested = pendingWaypoint ?: return@LaunchedEffect
++            val latest = activeNavigationSession.state.value
++            if (!latest.rerouting) {
++                pendingWaypoint = null
++                if (latest.active && latest.revision == requested) {
++                    Toast.makeText(context, R.string.voyager_waypoint_failed, Toast.LENGTH_LONG).show()
++                }
++            }
++        }
+         LaunchedEffect(journeySnapshot?.newlyUnlocked) {
+             val unlocked = journeySnapshot?.newlyUnlocked.orEmpty()
+             if (unlocked.isNotEmpty()) {
+@@ -2063,6 +2079,7 @@
+                         destination = NativeMapPoint(destination.latitude, destination.longitude),
+                         mode = mode,
+                         nowLabel = navigationNowLabel,
++                        via = journeyCoordinator.navigationWaypoints(revision),
+                     )
+                 ) {
+                     if (routePlanningSession.beginNavigation(revision)) {
+@@ -2435,7 +2452,13 @@
+                         onReport = {
+                             gpsSnapshot.fix?.point?.let { point -> nostrHost?.openReport(point) }
+                         },
+-                        onAddWaypoint = { journeyCoordinator?.openSearch(gpsSearchPoint != null) },
++                        onAddWaypoint = {
++                            if (voyagerHostSkin && (gpsSearchPoint == null || activeNavigationState.rerouting)) {
++                                Toast.makeText(context, R.string.voyager_waypoint_unavailable, Toast.LENGTH_SHORT).show()
++                            } else if (journeyCoordinator?.openSearch(gpsSearchPoint != null) == true && voyagerHostSkin) {
++                                waypointSearch = activeNavigationState.revision
++                            }
++                        },
+                         horizontal = landscapeLayout && !LocalNativeHostVoyagerSkin.current,
+                         modifier = Modifier
+                             .align(Alignment.BottomEnd)
+@@ -2503,7 +2526,19 @@
+                     )
+                 }
+                 val chooseSearchPlace: (String, String, SearchResponsePoint) -> Unit = { label, address, position ->
+-                    if (activeNavigationState.active) {
++                    val revision = waypointSearch
++                    if (revision != null) {
++                        val origin = gpsSnapshot.fix?.point
++                        journeyCoordinator?.dismissSearch()
++                        if (origin != null && activeNavigationSession.addWaypoint(
++                                revision, origin, NativeMapPoint(position.latitude, position.longitude),
++                            )
++                        ) {
++                            pendingWaypoint = revision
++                        } else {
++                            Toast.makeText(context, R.string.voyager_waypoint_unavailable, Toast.LENGTH_LONG).show()
++                        }
++                    } else if (activeNavigationState.active) {
+                         journeyCoordinator?.selectDestination(label, position, gpsSearchPoint, myLocationLabel)
+                     } else {
+                         showSearchPlace(label, address, position)
+@@ -2594,7 +2629,9 @@
+                         val discovered = DiscoveryPresentation.placeAt(
+                             result.position.latitude, result.position.longitude, discovery.places,
+                         )
+-                        if (discovered != null && !activeNavigationState.active) {
++                        if (waypointSearch != null) {
++                            chooseSearchPlace(result.title, result.subtitle, result.position)
++                        } else if (discovered != null && !activeNavigationState.active) {
+                             showDiscoveryPlace(discovered)
+                         } else if (activeNavigationState.active) {
+                             cameraSession.focus(
+@@ -2610,7 +2647,9 @@
+                         chooseSearchPlace(favorite.label, favorite.address, favorite.position)
+                     },
+                     onSelectHistory = { history ->
+-                        if (activeNavigationState.active) {
++                        if (waypointSearch != null) {
++                            chooseSearchPlace(history.fullLabel, history.subtitle, history.position)
++                        } else if (activeNavigationState.active) {
+                             journeyCoordinator?.selectDestination(
+                                 history.fullLabel, history.position, gpsSearchPoint, myLocationLabel,
+                             )
+--- a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeShellJourneyCoordinator.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeShellJourneyCoordinator.kt
+@@ -55,6 +55,7 @@
+ import app.roadstr.core.network.TransitScopedId
+ import app.roadstr.core.network.TransitLine
+ import app.roadstr.core.network.TransitTripDetails
++import app.roadstr.feature.map.NativeMapPoint
+ import app.roadstr.feature.navigation.NativeNavigationRerouteRequest
+ import app.roadstr.feature.place.NativePlaceArticleInput
+ import app.roadstr.feature.route.NativeRoutePlanningCandidate
+@@ -156,6 +157,25 @@
+         providerId: String,
+         languageCode: String,
+     ): NativeTransitResult = NativeTransitUnavailable
++
++    suspend fun reroute(
++        request: NativeNavigationRerouteRequest,
++        languageCode: String,
++        avoidUnpavedRoads: Boolean,
++    ): List<RoutingParsedRoute> {
++        val origin = SearchResponsePoint(request.origin.latitude, request.origin.longitude)
++        val destination = SearchResponsePoint(request.destination.latitude, request.destination.longitude)
++        if (request.via.isNotEmpty()) {
++            return routes(
++                origin, destination, request.via.map { SearchResponsePoint(it.latitude, it.longitude) },
++                request.mode, languageCode, avoidUnpavedRoads = avoidUnpavedRoads,
++            )
++        }
++        return reroute(
++            origin, destination, request.mode, languageCode, request.speedKilometresPerHour,
++            request.headingDegrees, request.straightLineDistanceMeters, avoidUnpavedRoads,
++        )
++    }
+ 
+     suspend fun reroute(
+         origin: SearchResponsePoint,
+@@ -768,6 +788,11 @@
+         return routeHidden || transitHidden
+     }
+ 
++    fun navigationWaypoints(revision: Long): List<NativeMapPoint> {
++        if (navigationDestination(revision) == null) return emptyList()
++        return resolvedRouteStops.drop(1).dropLast(1).map { NativeMapPoint(it.point.latitude, it.point.longitude) }
++    }
++
+     fun navigationDestination(revision: Long): SearchResponsePoint? {
+         val current = routeSession.state.value
+         if (
+@@ -789,22 +814,7 @@
+         if (rerouteJob?.isActive == true) return false
+         rerouteJob = scope.launch {
+             try {
+-                val routes = gateway.reroute(
+-                    origin = SearchResponsePoint(
+-                        request.origin.latitude,
+-                        request.origin.longitude,
+-                    ),
+-                    destination = SearchResponsePoint(
+-                        request.destination.latitude,
+-                        request.destination.longitude,
+-                    ),
+-                    mode = request.mode,
+-                    languageCode = normalizedLanguageCode(),
+-                    speedKilometresPerHour = request.speedKilometresPerHour,
+-                    headingDegrees = request.headingDegrees,
+-                    straightLineDistanceMeters = request.straightLineDistanceMeters,
+-                    avoidUnpavedRoads = avoidUnpavedRoads,
+-                )
++                val routes = gateway.reroute(request, normalizedLanguageCode(), avoidUnpavedRoads)
+                 val route = routes.firstOrNull()
+                 if (route == null) {
+                     onFailure(request.sequence)
+--- a/android/app/src/main/kotlin/app/roadstr/feature/navigation/NativeActiveNavigationSession.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/navigation/NativeActiveNavigationSession.kt
+@@ -8,6 +8,7 @@
+ import app.roadstr.core.network.RoutingParsedRoute
+ import app.roadstr.feature.map.NativeMapPoint
+ import app.roadstr.feature.map.NativeRouteOverlaySession
++import app.roadstr.feature.route.NativeRoutePlanningSession
+ import app.roadstr.feature.route.NativeRouteTransportMode
+ import app.roadstr.feature.voice.NativeNavigationGuidance
+ import kotlin.math.max
+@@ -58,6 +59,7 @@
+     val speedKilometresPerHour: Double,
+     val headingDegrees: Double?,
+     val straightLineDistanceMeters: Double,
++    val via: List<NativeMapPoint> = emptyList(),
+ )
+ 
+ data class NativeNavigationVoiceCue(
+@@ -105,6 +107,8 @@
+     private var nowLabel = ""
+     private var minimumDestinationDistanceMeters = Double.POSITIVE_INFINITY
+     private var rerouteSequence = 0L
++    private var remainingStops = emptyList<NativeMapPoint>()
++    private var stopIndices = emptyList<Int>()
+     private var pendingReroute: NativeNavigationRerouteRequest? = null
+     private var voiceCueSequence = 0L
+     private var voiceCue: NativeNavigationVoiceCue? = null
+@@ -174,7 +178,9 @@
+         destination: NativeMapPoint,
+         mode: NativeRouteTransportMode,
+         nowLabel: String,
++        via: List<NativeMapPoint> = emptyList(),
+     ): Boolean = synchronized(lock) {
++        require(via.size < NativeRoutePlanningSession.MAX_STOPS && via.all { it.validStop() })
+         require(revision >= 0) { "Navigation revision must be non-negative" }
+         if (revision <= this.revision) return false
+         require(destination.latitude.isFinite() && destination.latitude in -90.0..90.0)
+@@ -199,6 +205,7 @@
+         this.revision = revision
+         this.route = route
+         this.destination = destination
++        setStops(via, prepared.points)
+         this.mode = mode
+         points = prepared.points
+         restrictedPoints = List(prepared.points.size) { false }
+@@ -275,7 +282,18 @@
+             progressMeters = progressMeters,
+             cursorRestricted = restrictedPoints.getOrElse(routePointIndex) { false },
+         )
+-        if (hasArrived(point, accuracyMeters)) {
++        // Retire only stops actually reached, in order. A deviation must not skip the next leg.
++        val radius = if (mode == NativeRouteTransportMode.Walking) WALKING_ARRIVAL_RADIUS_METERS else ROAD_ARRIVAL_RADIUS_METERS
++        while (remainingStops.isNotEmpty()) {
++            val index = stopIndices.first()
++            val reached = GeoMath.distanceMeters(point.toGeoPoint(), remainingStops.first().toGeoPoint()) <= radius
++            val passedOnRoad = routePointIndex >= index &&
++                GeoMath.distanceMeters(point.toGeoPoint(), points[routePointIndex]) <= radius
++            if (!reached && !passedOnRoad) break
++            remainingStops = remainingStops.drop(1)
++            stopIndices = stopIndices.drop(1)
++        }
++        if (remainingStops.isEmpty() && hasArrived(point, accuracyMeters)) {
+             finishArrival()
+             return true
+         }
+@@ -289,6 +307,34 @@
+         }
+         publish()
+         hudUpdated || overlayUpdated
++    }
++
++    private fun setStops(via: List<NativeMapPoint>, geometry: List<GeoPoint>) {
++        remainingStops = via.toList()
++        stopIndices = RouteProgress.nearestIndicesAlong(geometry, via.map { it.toGeoPoint() })
++    }
++
++    private fun NativeMapPoint.validStop() = latitude in -90.0..90.0 && longitude in -180.0..180.0
++
++    /** Keep the active route intact until a replacement with this stop has been accepted. */
++    fun addWaypoint(expectedRevision: Long, origin: NativeMapPoint, stop: NativeMapPoint): Boolean = synchronized(lock) {
++        if (revision != expectedRevision || route == null || pendingReroute != null ||
++            !origin.validStop() || !stop.validStop() || remainingStops.size >= NativeRoutePlanningSession.MAX_STOPS - 1
++        ) return false
++        val target = destination ?: return false
++        pendingReroute = NativeNavigationRerouteRequest(
++            sequence = ++rerouteSequence,
++            revision = revision,
++            origin = origin,
++            destination = target,
++            mode = mode,
++            speedKilometresPerHour = speedKilometresPerHour,
++            headingDegrees = null,
++            straightLineDistanceMeters = GeoMath.distanceMeters(origin.toGeoPoint(), target.toGeoPoint()),
++            via = remainingStops + stop,
++        )
++        publish()
++        true
+     }
+ 
+     fun completeReroute(
+@@ -299,7 +345,12 @@
+             ?.takeIf { value -> value.sequence == requestSequence }
+             ?: return false
+         val nextRevision = revision + 1L
+-        val prepared = prepare(route)
++        val prepared = try {
++            prepare(route)
++        } catch (_: IllegalArgumentException) {
++            failReroute(requestSequence)
++            return false
++        }
+         if (
+             !overlaySession.submitRoute(
+                 revision = nextRevision,
+@@ -309,6 +360,9 @@
+                 restricted = List(route.polyline.size) { false },
+             )
+         ) {
++            pendingReroute = null
++            offRouteDetector.reset()
++            publish()
+             return false
+         }
+         val nextInput = input(
+@@ -327,6 +381,7 @@
+             return false
+         }
+         revision = nextRevision
++        setStops(request.via, prepared.points)
+         this.route = route
+         points = prepared.points
+         restrictedPoints = List(prepared.points.size) { false }
+@@ -485,6 +540,7 @@
+             revision = revision,
+             origin = point,
+             destination = target,
++            via = remainingStops,
+             mode = mode,
+             speedKilometresPerHour = speedKilometresPerHour,
+             headingDegrees = headingDegrees?.let(::normalizeDegrees),
+@@ -587,6 +643,8 @@
+     }
+ 
+     private fun clearRuntime() {
++        remainingStops = emptyList()
++        stopIndices = emptyList()
+         route = null
+         destination = null
+         mode = NativeRouteTransportMode.Driving
+--- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeNavigationRuntime.kt
++++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeNavigationRuntime.kt
+@@ -5,7 +5,6 @@
+ import app.roadstr.core.network.RoutingProviderConfigProtocol
+ import app.roadstr.core.network.RoutingProviderConfiguration
+ import app.roadstr.core.network.RoutingParsedRoute
+-import app.roadstr.core.network.SearchResponsePoint
+ import app.roadstr.feature.navigation.NativeNavigationHost
+ import app.roadstr.feature.navigation.NativeNavigationPlatform
+ import app.roadstr.feature.navigation.NativeNavigationRerouteRequest
+@@ -337,13 +336,8 @@
+         request: NativeNavigationRerouteRequest,
+         settings: NativeNavigationSettings,
+     ): RoutingParsedRoute? = gateway.reroute(
+-        origin = SearchResponsePoint(request.origin.latitude, request.origin.longitude),
+-        destination = SearchResponsePoint(request.destination.latitude, request.destination.longitude),
+-        mode = request.mode,
++        request = request,
+         languageCode = settings.languageCode,
+-        speedKilometresPerHour = request.speedKilometresPerHour,
+-        headingDegrees = request.headingDegrees,
+-        straightLineDistanceMeters = request.straightLineDistanceMeters,
+         avoidUnpavedRoads = settings.avoidUnpavedRoads,
+     ).firstOrNull()
+ 

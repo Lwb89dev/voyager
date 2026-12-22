@@ -7,22 +7,19 @@ import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
-/**
- * Opt-in notification access for messaging previews.
- * A normal app is not the default SMS app, so Voyager does not request
- * RECEIVE_SMS. Previews exist only after the user enables this listener and
- * the in-app consent switch.
- */
+/** Notification previews require their own opt-in, independent of SMS permission. */
 class VoyagerMessageListener : NotificationListenerService() {
     override fun onListenerConnected() {
-        MessagePreviewHub.setConnected(true)
+        MessagePreviewHub.setNotificationConnected(true)
     }
 
     override fun onListenerDisconnected() {
-        MessagePreviewHub.setConnected(false)
+        MessagePreviewHub.setNotificationConnected(false)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        val consent = MessagePreviewHub.accepts(MessageSource.NOTIFICATION)
+        if (!consent) return
         val notification = sbn.notification ?: return
         val extras = notification.extras ?: return
         val messaging = notification.category == Notification.CATEGORY_MESSAGE ||
@@ -32,7 +29,7 @@ class VoyagerMessageListener : NotificationListenerService() {
         val title = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
             ?: extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val preview = messagePreviewOrNull(
-            consent = MessagePreviewHub.consent.value,
+            consent = consent,
             messaging = messaging,
             title = title,
             text = text,

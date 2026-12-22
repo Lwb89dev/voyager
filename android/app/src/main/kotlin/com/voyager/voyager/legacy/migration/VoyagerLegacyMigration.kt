@@ -2,8 +2,11 @@ package com.voyager.voyager.legacy.migration
 
 import android.content.Context
 import app.roadstr.roadtest.NativeLiveStoreNames
+import app.roadstr.roadtest.VoyagerLegacyPlaces
 import com.voyager.voyager.feature.music.EqualizerBridge
 import com.voyager.voyager.feature.music.EqualizerSettingsStore
+import com.voyager.voyager.feature.music.MusicConfiguration
+import com.voyager.voyager.feature.music.MusicConfigurationCodec
 import com.voyager.voyager.feature.music.MusicConfigurationStore
 import com.voyager.voyager.feature.podcast.PodcastSubscriptionStore
 import com.voyager.voyager.feature.podcast.SharedPreferencesPodcastSubscriptionStore
@@ -68,6 +71,7 @@ class AndroidVoyagerLegacyTarget(
     private val musicPreferences = context.applicationContext.getSharedPreferences("voyager_music", Context.MODE_PRIVATE)
     private val folders = com.voyager.voyager.feature.music.MusicFolderStore(context)
     private val nativePreferences = context.applicationContext.getSharedPreferences(names.prefs("ui_preferences"), Context.MODE_PRIVATE)
+    private val places = VoyagerLegacyPlaces(context, names)
     private val favorites = app.roadstr.roadtest.NativeRoadTestFavoritesStore(context, names)
     private val podcasts: PodcastSubscriptionStore = SharedPreferencesPodcastSubscriptionStore(context)
     private val equalizer = EqualizerSettingsStore(context)
@@ -83,7 +87,9 @@ class AndroidVoyagerLegacyTarget(
         staged = snapshot.copy(
             identity = if (identityWasInitialized) null else snapshot.identity,
             musicBackends = backends,
-            music = backends.firstOrNull(com.voyager.voyager.feature.music.MusicConfigurationCodec::complete) ?: snapshot.music,
+            music = if (backends.isEmpty()) snapshot.music else
+                backends.firstOrNull(MusicConfigurationCodec::complete)
+                    ?: MusicConfiguration(),
             podcasts = if (contextPodcastsInitialized()) podcasts.load() else snapshot.podcasts,
             equalizer = if (musicPreferences.contains("equalizer_v1")) equalizer.load() else snapshot.equalizer,
             musicFolders = if (musicPreferences.contains("folders_v1")) folders.load() else snapshot.musicFolders,
@@ -108,10 +114,12 @@ class AndroidVoyagerLegacyTarget(
         else snapshot.musicBackends.forEach(music::save)
         folders.save(snapshot.musicFolders)
         check(favorites.save(snapshot.favorites)) { "Saved places could not be migrated" }
+        places.importMissing(snapshot.searchHistory, snapshot.parking)
         val nativeEditor = nativePreferences.edit()
         snapshot.nativePreferences.forEach { (key, value) -> when (value) {
             is Boolean -> nativeEditor.putBoolean(key, value)
             is Int -> nativeEditor.putInt(key, value)
+            is Float -> nativeEditor.putFloat(key, value)
             is String -> nativeEditor.putString(key, value)
             else -> error("Invalid native preference type")
         } }
@@ -149,6 +157,9 @@ class AndroidVoyagerLegacyTarget(
         check(automotive.getBoolean(KEY_REMAP_VOLUME, !expected.remapVolume) == expected.remapVolume) {
             "Key-remap migration verification failed"
         }
+        check(automotive.getBoolean("voyager_chrome_collapsed", !expected.chromeCollapsed) == expected.chromeCollapsed)
+        check(automotive.getBoolean("light_theme", !expected.lightTheme) == expected.lightTheme)
+        check(onboarding.getBoolean("voyager_disclaimer_v1", !expected.disclaimerAccepted) == expected.disclaimerAccepted)
         check(onboarding.getBoolean(KEY_ONBOARDING_COMPLETE, !expected.onboardingCompleted) == expected.onboardingCompleted) {
             "Onboarding migration verification failed"
         }
