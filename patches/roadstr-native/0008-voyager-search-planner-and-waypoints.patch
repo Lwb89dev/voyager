@@ -1,0 +1,1273 @@
+diff --git a/android/app/src/main/kotlin/app/roadstr/core/search/SearchRankingProtocol.kt b/android/app/src/main/kotlin/app/roadstr/core/search/SearchRankingProtocol.kt
+index b9fa061..3503550 100644
+--- a/android/app/src/main/kotlin/app/roadstr/core/search/SearchRankingProtocol.kt
++++ b/android/app/src/main/kotlin/app/roadstr/core/search/SearchRankingProtocol.kt
+@@ -46,6 +46,15 @@ object SearchRankingProtocol {
+         )
+     }
+ 
++    /** Voyager Flutter ranks Nominatim results by a strong brand match, then distance only. */
++    fun rankVoyagerResults(query: String, results: List<SearchResult>, near: SearchResponsePoint?): List<SearchResult> {
++        if (near == null) return results
++        val normalized = query.trim().lowercase(java.util.Locale.ROOT)
++        return results.sortedWith(compareByDescending<SearchResult> {
++            it.brand?.let { brand -> FuzzyMatch.score(normalized, brand) >= MATCH_THRESHOLD } == true
++        }.thenBy { roundedVincentyDistance(near, it.position) })
++    }
++
+     fun rankResults(
+         query: String,
+         results: List<SearchResult>,
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeShellJourneyCoordinator.kt b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeShellJourneyCoordinator.kt
+index d708192..e68e551 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeShellJourneyCoordinator.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeShellJourneyCoordinator.kt
+@@ -55,6 +55,7 @@ import app.roadstr.core.network.TransitItinerary
+ import app.roadstr.core.network.TransitScopedId
+ import app.roadstr.core.network.TransitLine
+ import app.roadstr.core.network.TransitTripDetails
++import app.roadstr.feature.map.NativeMapPoint
+ import app.roadstr.feature.navigation.NativeNavigationRerouteRequest
+ import app.roadstr.feature.place.NativePlaceArticleInput
+ import app.roadstr.feature.route.NativeRoutePlanningCandidate
+@@ -157,6 +158,25 @@ interface NativeShellJourneyGateway {
+         languageCode: String,
+     ): NativeTransitResult = NativeTransitUnavailable
+ 
++    suspend fun reroute(
++        request: NativeNavigationRerouteRequest,
++        languageCode: String,
++        avoidUnpavedRoads: Boolean,
++    ): List<RoutingParsedRoute> {
++        val origin = SearchResponsePoint(request.origin.latitude, request.origin.longitude)
++        val destination = SearchResponsePoint(request.destination.latitude, request.destination.longitude)
++        if (request.via.isNotEmpty()) {
++            return routes(
++                origin, destination, request.via.map { SearchResponsePoint(it.latitude, it.longitude) },
++                request.mode, languageCode, avoidUnpavedRoads = avoidUnpavedRoads,
++            )
++        }
++        return reroute(
++            origin, destination, request.mode, languageCode, request.speedKilometresPerHour,
++            request.headingDegrees, request.straightLineDistanceMeters, avoidUnpavedRoads,
++        )
++    }
++
+     suspend fun reroute(
+         origin: SearchResponsePoint,
+         destination: SearchResponsePoint,
+@@ -267,6 +287,49 @@ class NativeShellJourneyCoordinator(
+     private var navigationDestinationRevision = NO_REVISION
+     private var resolvedRouteStops: List<NativeSavedRouteStop> = emptyList()
+ 
++    private val plannerPoints = linkedMapOf<Long, SelectedDestination>()
++
++    /** The embedded Voyager ready card opens a blank multi-stop planner. */
++    fun openPlanner(gpsPoint: SearchResponsePoint?, myLocationLabel: String): Boolean {
++        cancelSearchWork(); cancelRouteWork()
++        selectedDestination = null
++        resolvedRouteStops = emptyList()
++        plannerPoints.clear()
++        searchSession.hide(nextSearchRevision())
++        return routeSession.showPlanner(nextRouteRevision(), originQuery = myLocationLabel, hasGps = gpsPoint != null)
++    }
++
++    /** A chosen suggestion keeps its actual point, rather than geocoding its label again. */
++    fun rememberPlannerPoint(stopId: Long?, label: String, point: SearchResponsePoint) {
++        val valid = routeSession.state.value.stops.map { it.id }.toSet() + Long.MIN_VALUE
++        plannerPoints.keys.retainAll(valid)
++        plannerPoints[stopId ?: Long.MIN_VALUE] = SelectedDestination(label, point)
++    }
++
++    fun plannerReady(gpsPoint: SearchResponsePoint?, myLocationLabel: String, mapCenter: SearchResponsePoint? = null): Boolean {
++        val snapshot = routeSession.state.value
++        val originReady = ((gpsPoint != null || mapCenter != null) && snapshot.originQuery == myLocationLabel) ||
++            plannerPoints[Long.MIN_VALUE]?.label == snapshot.originQuery ||
++            resolvedRouteStops.firstOrNull()?.label == snapshot.originQuery
++        val destination = snapshot.stops.lastOrNull() ?: return false
++        return originReady && destination.query.isNotBlank() && (
++            plannerPoints[destination.id]?.label == destination.query || selectedDestination?.label == destination.query ||
++                resolvedRouteStops.lastOrNull()?.label == destination.query)
++    }
++
++    /** Flutter drops abandoned intermediate fields and uses the actual map centre without GPS. */
++    fun calculateVoyagerRoute(gpsPoint: SearchResponsePoint?, myLocationLabel: String,
++                             mapCenter: SearchResponsePoint?, avoidUnpavedRoads: Boolean = false): Boolean {
++        if (!plannerReady(gpsPoint, myLocationLabel, mapCenter)) return false
++        val snapshot = routeSession.state.value
++        snapshot.stops.dropLast(1).withIndex().reversed().forEach { (index, stop) ->
++            if (plannerPoints[stop.id]?.label != stop.query && resolvedRouteStops.none { it.label == stop.query }) {
++                routeSession.removeStop(snapshot.revision, index)
++            }
++        }
++        return calculateRoute(routeSession.state.value, gpsPoint ?: mapCenter, myLocationLabel, avoidUnpavedRoads)
++    }
++
+     fun openSearch(nearbyEnabled: Boolean): Boolean {
+         cancelSearchWork()
+         onDiscovery(searchSession.state.value.revision, emptyList())
+@@ -294,6 +357,25 @@ class NativeShellJourneyCoordinator(
+         return searchSession.updateQuery(nextSearchRevision(), query)
+     }
+ 
++    /** Voyager uses the same address search as its planner while typing. */
++    fun suggestVoyagerPlaces(query: String, near: SearchResponsePoint?) {
++        if (!updateSearchQuery(query)) return
++        val edit = searchSession.state.value
++        onDiscovery(edit.revision, emptyList())
++        if (edit.query.isBlank()) return
++        searchJob = scope.launch {
++            kotlinx.coroutines.delay(400)
++            if (!searchSession.beginSuggestions(edit.revision)) return@launch
++            try {
++                classicSearch(edit.revision, edit.query.trim(), near, emptyNotice = null, unavailable = false)
++            } catch (cancelled: CancellationException) {
++                throw cancelled
++            } catch (_: Exception) {
++                searchSession.submitResults(edit.revision, emptyList())
++            }
++        }
++    }
++
+     fun submitSearch(query: String, near: SearchResponsePoint?): Boolean {
+         cancelSearchWork()
+         val revision = nextSearchRevision()
+@@ -424,17 +506,7 @@ class NativeShellJourneyCoordinator(
+     ): Boolean {
+         cancelSearchWork()
+         selectedDestination = SelectedDestination(label, point)
+-        scope.launch {
+-            runCatching {
+-                gateway.saveSearchHistory(
+-                    SearchHistoryEntry(
+-                        label = label,
+-                        latitude = point.latitude,
+-                        longitude = point.longitude,
+-                    ),
+-                )
+-            }
+-        }
++        recordSearch(label, point)
+         searchSession.hide(nextSearchRevision())
+         return routeSession.showPlanner(
+             revision = nextRouteRevision(),
+@@ -501,9 +573,11 @@ class NativeShellJourneyCoordinator(
+                 try {
+                     val savedStops = resolvedRouteStops.takeIf { pointsMatchSnapshot(it, snapshot) }
+                     val origin = savedStops?.firstOrNull()?.reusablePoint(myLocationLabel)
++                        ?: plannerPoints[Long.MIN_VALUE]?.takeIf { it.label == snapshot.originQuery }?.point
+                         ?: resolvePoint(snapshot.originQuery, gpsPoint, myLocationLabel, gpsPoint)
+                         ?: return@launch failTransitRoute(revision, destinationLabel)
+                     val destination = savedStops?.lastOrNull()?.reusablePoint(myLocationLabel)
++                        ?: snapshot.stops.singleOrNull()?.let { stop -> plannerPoints[stop.id]?.takeIf { it.label == stop.query }?.point }
+                         ?: selectedDestination
+                             ?.takeIf { it.label == destinationLabel }
+                             ?.point
+@@ -542,11 +616,13 @@ class NativeShellJourneyCoordinator(
+             try {
+                 val savedStops = resolvedRouteStops.takeIf { pointsMatchSnapshot(it, snapshot) }
+                 val origin = savedStops?.firstOrNull()?.reusablePoint(myLocationLabel)
++                    ?: plannerPoints[Long.MIN_VALUE]?.takeIf { it.label == snapshot.originQuery }?.point
+                     ?: resolvePoint(snapshot.originQuery, gpsPoint, myLocationLabel, gpsPoint)
+                     ?: return@launch failRoute(revision)
+                 val stops = ArrayList<SearchResponsePoint>(snapshot.stops.size)
+                 for ((index, stop) in snapshot.stops.withIndex()) {
+                     val point = savedStops?.getOrNull(index + 1)?.reusablePoint(myLocationLabel)
++                        ?: plannerPoints[stop.id]?.takeIf { it.label == stop.query }?.point
+                         ?: selectedDestination
+                         ?.takeIf { it.label == stop.query }
+                         ?.point
+@@ -681,6 +757,20 @@ class NativeShellJourneyCoordinator(
+         return searchSession.hide(nextSearchRevision())
+     }
+ 
++    fun recordSearch(label: String, point: SearchResponsePoint) {
++        scope.launch {
++            runCatching {
++                gateway.saveSearchHistory(
++                    SearchHistoryEntry(
++                        label = label,
++                        latitude = point.latitude,
++                        longitude = point.longitude,
++                    ),
++                )
++            }
++        }
++    }
++
+     fun clearSearchHistory(): Boolean {
+         val cleared = searchSession.clearHistory(searchSession.state.value.revision)
+         scope.launch { runCatching { gateway.clearSearchHistory() } }
+@@ -688,6 +778,7 @@ class NativeShellJourneyCoordinator(
+     }
+ 
+     fun cancelRoute(): Boolean {
++        plannerPoints.clear()
+         cancelRouteWork()
+         selectedDestination = null
+         clearNavigationDestination()
+@@ -697,6 +788,11 @@ class NativeShellJourneyCoordinator(
+         return routeHidden || transitHidden
+     }
+ 
++    fun navigationWaypoints(revision: Long): List<NativeMapPoint> {
++        if (navigationDestination(revision) == null) return emptyList()
++        return resolvedRouteStops.drop(1).dropLast(1).map { NativeMapPoint(it.point.latitude, it.point.longitude) }
++    }
++
+     fun navigationDestination(revision: Long): SearchResponsePoint? {
+         val current = routeSession.state.value
+         if (
+@@ -718,22 +814,7 @@ class NativeShellJourneyCoordinator(
+         if (rerouteJob?.isActive == true) return false
+         rerouteJob = scope.launch {
+             try {
+-                val routes = gateway.reroute(
+-                    origin = SearchResponsePoint(
+-                        request.origin.latitude,
+-                        request.origin.longitude,
+-                    ),
+-                    destination = SearchResponsePoint(
+-                        request.destination.latitude,
+-                        request.destination.longitude,
+-                    ),
+-                    mode = request.mode,
+-                    languageCode = normalizedLanguageCode(),
+-                    speedKilometresPerHour = request.speedKilometresPerHour,
+-                    headingDegrees = request.headingDegrees,
+-                    straightLineDistanceMeters = request.straightLineDistanceMeters,
+-                    avoidUnpavedRoads = avoidUnpavedRoads,
+-                )
++                val routes = gateway.reroute(request, normalizedLanguageCode(), avoidUnpavedRoads)
+                 val route = routes.firstOrNull()
+                 if (route == null) {
+                     onFailure(request.sequence)
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/map/NativeMapCameraSession.kt b/android/app/src/main/kotlin/app/roadstr/feature/map/NativeMapCameraSession.kt
+index 84e2ca2..17f6579 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/map/NativeMapCameraSession.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/map/NativeMapCameraSession.kt
+@@ -390,9 +390,10 @@ class NativeMapCameraSession {
+         nowMillis: Long,
+         bottomInsetPixels: Int = ROUTE_FIT_PADDING_PX,
+         topInsetPixels: Int = ROUTE_FIT_PADDING_PX,
++        horizontalInsetPixels: Int = ROUTE_FIT_PADDING_PX,
+     ): Boolean = synchronized(lock) {
+         require(nowMillis >= 0) { "Camera frame time must be non-negative" }
+-        require(bottomInsetPixels >= 0 && topInsetPixels >= 0) {
++        require(bottomInsetPixels >= 0 && topInsetPixels >= 0 && horizontalInsetPixels >= 0) {
+             "Camera fit insets must be non-negative"
+         }
+         if (points.isEmpty()) return false
+@@ -421,6 +422,8 @@ class NativeMapCameraSession {
+                 northEast = NativeMapPoint(north, east),
+                 paddingTopPixels = topInsetPixels,
+                 paddingBottomPixels = bottomInsetPixels,
++                paddingLeftPixels = horizontalInsetPixels,
++                paddingRightPixels = horizontalInsetPixels,
+             ),
+         )
+         publish()
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/map/NativeMapLibreHost.kt b/android/app/src/main/kotlin/app/roadstr/feature/map/NativeMapLibreHost.kt
+index 9021571..4fcc4e2 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/map/NativeMapLibreHost.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/map/NativeMapLibreHost.kt
+@@ -63,6 +63,7 @@ fun NativeMapLibreHost(
+     modifier: Modifier = Modifier,
+     /** The bearing the map is really drawn at, including a two-finger rotation. */
+     onBearingChanged: (Float) -> Unit = {},
++    onCameraCenterChanged: (NativeMapPoint) -> Unit = {},
+ ) {
+     val context = LocalContext.current
+     val lifecycleOwner = LocalLifecycleOwner.current
+@@ -75,6 +76,7 @@ fun NativeMapLibreHost(
+         }
+     }
+     val mapDescription = stringResource(R.string.native_map_description)
++    val currentCameraCenter = rememberUpdatedState(onCameraCenterChanged)
+     val currentCameraGesture = rememberUpdatedState(onCameraGesture)
+     val currentMapInteraction = rememberUpdatedState(onMapInteraction)
+     val currentBearingChanged = rememberUpdatedState(onBearingChanged)
+@@ -91,6 +93,7 @@ fun NativeMapLibreHost(
+             initialCameraCommand = cameraCommand,
+             initialCursorSnapshot = cursorSnapshot,
+             initialPointOverlay = pointOverlay,
++            onCameraCenterChanged = { currentCameraCenter.value(it) },
+             onCameraGesture = { currentCameraGesture.value() },
+             onMapInteraction = { currentMapInteraction.value(it) },
+             onBearingChanged = { currentBearingChanged.value(it) },
+@@ -177,6 +180,7 @@ private class NativeMapLibreViewHost private constructor(
+     private val pointOverlay: NativeMapPointOverlayView,
+     private val destinationOverlay: NativeMapDestinationOverlayView,
+     private val engineProfile: NativeMapEngineProfile,
++    private val onCameraCenterChanged: (NativeMapPoint) -> Unit,
+     private val onCameraGesture: () -> Unit,
+     private val onMapInteraction: (NativeMapInteraction) -> Unit,
+     private val onBearingChanged: (Float) -> Unit,
+@@ -209,7 +213,10 @@ private class NativeMapLibreViewHost private constructor(
+         }
+     }
+     private val cameraIdleListener = MapLibreMap.OnCameraIdleListener {
+-        if (active) reportBearing()
++        if (active) {
++            map?.cameraPosition?.target?.let { onCameraCenterChanged(NativeMapPoint(it.latitude, it.longitude)) }
++            reportBearing()
++        }
+     }
+     private val mapClickListener = MapLibreMap.OnMapClickListener { tap ->
+         if (!active) {
+@@ -269,6 +276,7 @@ private class NativeMapLibreViewHost private constructor(
+             readyMap.addOnCameraMoveStartedListener(cameraMoveStartedListener)
+             readyMap.addOnCameraMoveListener(cameraMoveListener)
+             readyMap.addOnCameraIdleListener(cameraIdleListener)
++            readyMap.cameraPosition.target?.let { onCameraCenterChanged(NativeMapPoint(it.latitude, it.longitude)) }
+             readyMap.addOnMapClickListener(mapClickListener)
+             readyMap.addOnMapLongClickListener(mapLongClickListener)
+             cameraRenderer.attach(readyMap)
+@@ -336,6 +344,7 @@ private class NativeMapLibreViewHost private constructor(
+         if (!active) return
+         active = false
+         map?.removeOnCameraMoveStartedListener(cameraMoveStartedListener)
++        map?.removeOnCameraIdleListener(cameraIdleListener)
+         map?.removeOnCameraMoveListener(cameraMoveListener)
+         map?.removeOnCameraIdleListener(cameraIdleListener)
+         map?.removeOnMapClickListener(mapClickListener)
+@@ -379,6 +388,7 @@ private class NativeMapLibreViewHost private constructor(
+             initialCameraCommand: NativeMapCameraCommand?,
+             initialCursorSnapshot: NativeMapCursorSnapshot,
+             initialPointOverlay: NativeMapPointOverlaySnapshot,
++            onCameraCenterChanged: (NativeMapPoint) -> Unit,
+             onCameraGesture: () -> Unit,
+             onMapInteraction: (NativeMapInteraction) -> Unit,
+             onBearingChanged: (Float) -> Unit,
+@@ -476,6 +486,7 @@ private class NativeMapLibreViewHost private constructor(
+                 pointOverlay = pointOverlay,
+                 destinationOverlay = destinationOverlay,
+                 engineProfile = engineProfile,
++                onCameraCenterChanged = onCameraCenterChanged,
+                 onCameraGesture = onCameraGesture,
+                 onMapInteraction = onMapInteraction,
+                 onBearingChanged = onBearingChanged,
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/navigation/NativeActiveNavigationSession.kt b/android/app/src/main/kotlin/app/roadstr/feature/navigation/NativeActiveNavigationSession.kt
+index 5f643f3..2b41162 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/navigation/NativeActiveNavigationSession.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/navigation/NativeActiveNavigationSession.kt
+@@ -8,6 +8,7 @@ import app.roadstr.core.navigation.RouteLocalBearing
+ import app.roadstr.core.network.RoutingParsedRoute
+ import app.roadstr.feature.map.NativeMapPoint
+ import app.roadstr.feature.map.NativeRouteOverlaySession
++import app.roadstr.feature.route.NativeRoutePlanningSession
+ import app.roadstr.feature.route.NativeRouteTransportMode
+ import app.roadstr.feature.voice.NativeNavigationGuidance
+ import kotlin.math.max
+@@ -58,6 +59,7 @@ data class NativeNavigationRerouteRequest(
+     val speedKilometresPerHour: Double,
+     val headingDegrees: Double?,
+     val straightLineDistanceMeters: Double,
++    val via: List<NativeMapPoint> = emptyList(),
+ )
+ 
+ /** The trip as a small map elsewhere needs it; [points] is the route's own list and never changes. */
+@@ -121,6 +123,8 @@ class NativeActiveNavigationSession(
+     private var minimumDestinationDistanceMeters = Double.POSITIVE_INFINITY
+     private var reversedSamples = 0
+     private var rerouteSequence = 0L
++    private var remainingStops = emptyList<NativeMapPoint>()
++    private var stopIndices = emptyList<Int>()
+     private var pendingReroute: NativeNavigationRerouteRequest? = null
+     private var voiceCueSequence = 0L
+     private var voiceCue: NativeNavigationVoiceCue? = null
+@@ -192,7 +196,9 @@ class NativeActiveNavigationSession(
+         destination: NativeMapPoint,
+         mode: NativeRouteTransportMode,
+         nowLabel: String,
++        via: List<NativeMapPoint> = emptyList(),
+     ): Boolean = synchronized(lock) {
++        require(via.size < NativeRoutePlanningSession.MAX_STOPS && via.all { it.validStop() })
+         require(revision >= 0) { "Navigation revision must be non-negative" }
+         if (revision <= this.revision) return false
+         require(destination.latitude.isFinite() && destination.latitude in -90.0..90.0)
+@@ -217,6 +223,7 @@ class NativeActiveNavigationSession(
+         this.revision = revision
+         this.route = route
+         this.destination = destination
++        setStops(via, prepared.points)
+         this.mode = mode
+         points = prepared.points
+         restrictedPoints = List(prepared.points.size) { false }
+@@ -297,7 +304,18 @@ class NativeActiveNavigationSession(
+             progressMeters = progressMeters,
+             cursorRestricted = restrictedPoints.getOrElse(routePointIndex) { false },
+         )
+-        if (hasArrived(point, accuracyMeters)) {
++        // Retire only stops actually reached, in order. A deviation must not skip the next leg.
++        val radius = if (mode == NativeRouteTransportMode.Walking) WALKING_ARRIVAL_RADIUS_METERS else ROAD_ARRIVAL_RADIUS_METERS
++        while (remainingStops.isNotEmpty()) {
++            val index = stopIndices.first()
++            val reached = GeoMath.distanceMeters(point.toGeoPoint(), remainingStops.first().toGeoPoint()) <= radius
++            val passedOnRoad = routePointIndex >= index &&
++                GeoMath.distanceMeters(point.toGeoPoint(), points[routePointIndex]) <= radius
++            if (!reached && !passedOnRoad) break
++            remainingStops = remainingStops.drop(1)
++            stopIndices = stopIndices.drop(1)
++        }
++        if (remainingStops.isEmpty() && hasArrived(point, accuracyMeters)) {
+             finishArrival()
+             return true
+         }
+@@ -313,6 +331,34 @@ class NativeActiveNavigationSession(
+         hudUpdated || overlayUpdated
+     }
+ 
++    private fun setStops(via: List<NativeMapPoint>, geometry: List<GeoPoint>) {
++        remainingStops = via.toList()
++        stopIndices = RouteProgress.nearestIndicesAlong(geometry, via.map { it.toGeoPoint() })
++    }
++
++    private fun NativeMapPoint.validStop() = latitude in -90.0..90.0 && longitude in -180.0..180.0
++
++    /** Keep the active route intact until a replacement with this stop has been accepted. */
++    fun addWaypoint(expectedRevision: Long, origin: NativeMapPoint, stop: NativeMapPoint): Boolean = synchronized(lock) {
++        if (revision != expectedRevision || route == null || pendingReroute != null ||
++            !origin.validStop() || !stop.validStop() || remainingStops.size >= NativeRoutePlanningSession.MAX_STOPS - 1
++        ) return false
++        val target = destination ?: return false
++        pendingReroute = NativeNavigationRerouteRequest(
++            sequence = ++rerouteSequence,
++            revision = revision,
++            origin = origin,
++            destination = target,
++            mode = mode,
++            speedKilometresPerHour = speedKilometresPerHour,
++            headingDegrees = null,
++            straightLineDistanceMeters = GeoMath.distanceMeters(origin.toGeoPoint(), target.toGeoPoint()),
++            via = remainingStops + stop,
++        )
++        publish()
++        true
++    }
++
+     fun completeReroute(
+         requestSequence: Long,
+         route: RoutingParsedRoute,
+@@ -321,7 +367,12 @@ class NativeActiveNavigationSession(
+             ?.takeIf { value -> value.sequence == requestSequence }
+             ?: return false
+         val nextRevision = revision + 1L
+-        val prepared = prepare(route)
++        val prepared = try {
++            prepare(route)
++        } catch (_: IllegalArgumentException) {
++            failReroute(requestSequence)
++            return false
++        }
+         if (
+             !overlaySession.submitRoute(
+                 revision = nextRevision,
+@@ -331,6 +382,9 @@ class NativeActiveNavigationSession(
+                 restricted = List(route.polyline.size) { false },
+             )
+         ) {
++            pendingReroute = null
++            offRouteDetector.reset()
++            publish()
+             return false
+         }
+         val nextInput = input(
+@@ -351,6 +405,7 @@ class NativeActiveNavigationSession(
+             return false
+         }
+         revision = nextRevision
++        setStops(request.via, prepared.points)
+         this.route = route
+         points = prepared.points
+         restrictedPoints = List(prepared.points.size) { false }
+@@ -520,6 +575,7 @@ class NativeActiveNavigationSession(
+             revision = revision,
+             origin = point,
+             destination = target,
++            via = remainingStops,
+             mode = mode,
+             speedKilometresPerHour = speedKilometresPerHour,
+             headingDegrees = headingDegrees?.let(::normalizeDegrees),
+@@ -639,6 +695,8 @@ class NativeActiveNavigationSession(
+     }
+ 
+     private fun clearRuntime() {
++        remainingStops = emptyList()
++        stopIndices = emptyList()
+         route = null
+         destination = null
+         mode = NativeRouteTransportMode.Driving
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/place/NativePlaceDetailsPanel.kt b/android/app/src/main/kotlin/app/roadstr/feature/place/NativePlaceDetailsPanel.kt
+index 1a743d3..aa9b25f 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/place/NativePlaceDetailsPanel.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/place/NativePlaceDetailsPanel.kt
+@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.ExperimentalLayoutApi
+ import androidx.compose.foundation.layout.FlowRow
++import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+ import androidx.compose.foundation.layout.fillMaxWidth
+@@ -57,6 +58,11 @@ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.rounded.Close
++import androidx.compose.material.icons.rounded.Navigation
++import androidx.compose.material3.Icon
+ import androidx.compose.ui.unit.IntOffset
+ import app.roadstr.R
+ import app.roadstr.core.search.OsmEvConnector
+@@ -77,6 +83,10 @@ fun NativePlaceDetailsPanel(
+     modifier: Modifier = Modifier,
+     searchEngineName: String = "Qwant",
+ ) {
++    if (app.roadstr.feature.home.LocalNativeHostVoyagerSkin.current) {
++        VoyagerPlaceCard(snapshot, onCancel, onNavigate, modifier)
++        return
++    }
+     var dragOffset by remember { mutableFloatStateOf(0f) }
+     val paneTitle = snapshot.title
+         ?: androidx.compose.ui.res.stringResource(R.string.native_place_loading)
+@@ -626,3 +636,38 @@ private fun connectorLabel(connector: OsmEvConnector): String {
+         connector.output,
+     ).joinToString(" · ")
+ }
++
++@Composable
++private fun VoyagerPlaceCard(snapshot: NativePlaceUiSnapshot, onClose: () -> Unit, onNavigate: () -> Unit, modifier: Modifier) {
++    if (snapshot.status == NativePlaceUiStatus.Hidden) return
++    val title = snapshot.article?.title
++        ?: snapshot.details?.name
++        ?: snapshot.title?.takeIf { it.isNotBlank() }
++        ?: snapshot.address.orEmpty()
++    val subtitle = snapshot.address?.takeIf { it != title }
++    Surface(modifier = modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp),
++        color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface,
++        shape = RoundedCornerShape(20.dp), border = BorderStroke(.5.dp, MaterialTheme.colorScheme.outline), shadowElevation = 6.dp) {
++        Row(Modifier.padding(start = 16.dp, top = 10.dp, end = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
++            Column(Modifier.weight(1f)) {
++                Text(title, fontSize = 20.sp, lineHeight = 28.57.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
++                subtitle?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
++            }
++            Spacer(Modifier.width(12.dp))
++            Surface(onClick = onClose, modifier = Modifier.size(64.dp), shape = RoundedCornerShape(16.dp),
++                color = Color.Transparent, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
++                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
++                    Icon(Icons.Rounded.Close, androidx.compose.ui.res.stringResource(R.string.native_place_cancel), Modifier.size(26.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
++                }
++            }
++            Spacer(Modifier.width(10.dp))
++            Surface(onClick = onNavigate, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primary) {
++                Row(Modifier.height(64.dp).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
++                    Icon(Icons.Rounded.Navigation, null, Modifier.size(24.dp), tint = Color.White)
++                    Spacer(Modifier.width(10.dp)); Text(androidx.compose.ui.res.stringResource(R.string.native_place_navigate),
++                        color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
++                }
++            }
++        }
++    }
++}
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/route/NativeRoutePlanningPanel.kt b/android/app/src/main/kotlin/app/roadstr/feature/route/NativeRoutePlanningPanel.kt
+index 1e18e9d..3f9b5c1 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/route/NativeRoutePlanningPanel.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/route/NativeRoutePlanningPanel.kt
+@@ -1,5 +1,33 @@
+ package app.roadstr.feature.route
+ 
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
++import androidx.compose.ui.focus.FocusRequester
++import androidx.compose.ui.focus.focusRequester
++import androidx.compose.ui.graphics.Brush
++import androidx.compose.ui.draw.clip
++import androidx.compose.foundation.horizontalScroll
++import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
++import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.widthIn
++import androidx.compose.foundation.interaction.MutableInteractionSource
++import androidx.compose.foundation.interaction.PressInteraction
++import androidx.compose.foundation.text.BasicTextField
++import androidx.compose.ui.focus.onFocusChanged
++import androidx.compose.ui.text.input.TextFieldValue
++import androidx.compose.ui.text.TextRange
++import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.graphics.SolidColor
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.layout.onSizeChanged
++import androidx.compose.ui.unit.sp
++import androidx.compose.material.icons.rounded.*
++import androidx.compose.material3.IconButton
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableStateOf
++
+ import androidx.compose.animation.AnimatedContent
+ import androidx.compose.animation.SizeTransform
+ import androidx.compose.animation.core.tween
+@@ -14,6 +42,11 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.BoxWithConstraints
++import androidx.compose.foundation.layout.windowInsetsPadding
++import androidx.compose.foundation.layout.only
++import androidx.compose.foundation.layout.displayCutout
++import androidx.compose.foundation.layout.WindowInsetsSides
++import androidx.compose.foundation.layout.WindowInsets
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
+@@ -79,6 +112,37 @@ import kotlin.math.roundToInt
+ /** Dormant Compose counterpart of Flutter's planner, alternatives and preview sheets. */
+ @Composable
+ fun NativeRoutePlanningPanel(
++    snapshot: NativeRoutePlanningSnapshot,
++    onOriginChanged: (String) -> Unit, onUseMyLocation: () -> Unit,
++    onStopChanged: (Int, String) -> Unit, onAddStop: () -> Unit,
++    onRemoveStop: (Int) -> Unit, onMoveStop: (Int, Int) -> Unit,
++    onModeChanged: (NativeRouteTransportMode) -> Unit, onCalculate: () -> Unit,
++    onSelectAlternative: (Int) -> Unit, onAvoidanceChanged: (Boolean) -> Unit,
++    onSave: () -> Unit, onConfirm: () -> Unit, onStart: () -> Unit, onCancel: () -> Unit,
++    modifier: Modifier = Modifier,
++    hostSuggestions: List<app.roadstr.feature.search.NativeSearchResultPresentation> = emptyList(),
++    hostSearching: Boolean = false, hostCanCalculate: Boolean? = null, hostActiveField: Int = 0,
++    onHostFieldFocused: (Int) -> Unit = {},
++    onHostSuggestionSelected: (app.roadstr.feature.search.NativeSearchResultPresentation) -> Unit = {},
++) {
++    if (app.roadstr.feature.home.LocalNativeHostVoyagerSkin.current && snapshot.status == NativeRoutePlanningStatus.Alternatives) {
++        VoyagerRouteAlternatives(snapshot, onSelectAlternative, onConfirm, onCancel, modifier)
++        return
++    }
++    app.roadstr.feature.home.NativeHostMapTheme {
++    if (app.roadstr.feature.home.LocalNativeHostVoyagerSkin.current && snapshot.status == NativeRoutePlanningStatus.Planner) {
++        VoyagerRoutePlanner(snapshot, onOriginChanged, onUseMyLocation, onStopChanged, onAddStop,
++            onRemoveStop, onMoveStop, onModeChanged, onCalculate, onCancel, modifier,
++            hostSuggestions, hostSearching, hostCanCalculate ?: snapshot.canCalculate, hostActiveField,
++            onHostFieldFocused, onHostSuggestionSelected)
++    } else NativeRoutePlanningPanelBody(snapshot, onOriginChanged, onUseMyLocation, onStopChanged, onAddStop,
++        onRemoveStop, onMoveStop, onModeChanged, onCalculate, onSelectAlternative, onAvoidanceChanged,
++        onSave, onConfirm, onStart, onCancel, modifier)
++}
++}
++
++@Composable
++private fun NativeRoutePlanningPanelBody(
+     snapshot: NativeRoutePlanningSnapshot,
+     onOriginChanged: (String) -> Unit,
+     onUseMyLocation: () -> Unit,
+@@ -603,6 +667,10 @@ private fun RouteModeRow(
+     enabled: Boolean,
+     onModeChanged: (NativeRouteTransportMode) -> Unit,
+ ) {
++    if (app.roadstr.feature.home.LocalNativeHostVoyagerSkin.current) {
++        VoyagerRouteModes(selectedMode, enabled, onModeChanged)
++        return
++    }
+     Column(
+         modifier = Modifier.fillMaxWidth(),
+         verticalArrangement = Arrangement.spacedBy(8.dp),
+@@ -766,3 +834,220 @@ private fun RouteActions(
+         }
+     }
+ }
++
++@Composable
++private fun VoyagerRoutePlanner(
++    snapshot: NativeRoutePlanningSnapshot, onOriginChanged: (String) -> Unit, onUseMyLocation: () -> Unit,
++    onStopChanged: (Int, String) -> Unit, onAddStop: () -> Unit, onRemoveStop: (Int) -> Unit,
++    onMoveStop: (Int, Int) -> Unit, onModeChanged: (NativeRouteTransportMode) -> Unit,
++    onCalculate: () -> Unit, onCancel: () -> Unit, modifier: Modifier,
++    suggestions: List<app.roadstr.feature.search.NativeSearchResultPresentation>, searching: Boolean,
++    canCalculate: Boolean, activeField: Int, onFieldFocused: (Int) -> Unit,
++    onSelect: (app.roadstr.feature.search.NativeSearchResultPresentation) -> Unit,
++) {
++    val focusManager = LocalFocusManager.current
++    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
++    var panelPixels by remember { mutableIntStateOf(0) }
++    val density = androidx.compose.ui.platform.LocalDensity.current
++    BoxWithConstraints(modifier.fillMaxWidth().windowInsetsPadding(
++        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal),
++    )) {
++        val split = maxWidth >= 600.dp && maxHeight < 360.dp
++        val paneWidth = if (split) (maxWidth - 8.dp) / 2 else maxWidth
++        val panelHeight = if (split) maxHeight else maxHeight * .8f
++        app.roadstr.core.ui.RoadstrGlassBox(
++            Modifier.width(paneWidth).heightIn(max = panelHeight).onSizeChanged { panelPixels = it.height },
++            level = app.roadstr.core.ui.RoadstrGlassLevel.Strong,
++            shape = RoundedCornerShape(28.dp),
++        ) {
++            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
++                Row(Modifier.fillMaxWidth().height(20.dp), verticalAlignment = Alignment.CenterVertically) {
++                    Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
++                    Spacer(Modifier.width(10.dp))
++                    VoyagerPlannerField(snapshot.originQuery, onOriginChanged, { onFieldFocused(-1) },
++                        stringResource(R.string.native_route_from_hint), Modifier.weight(1f),
++                        selectAll = true)
++                    if (snapshot.hasGps) IconButton(onClick = onUseMyLocation, Modifier.size(28.dp)) {
++                        Icon(Icons.Rounded.MyLocation, stringResource(R.string.native_route_my_location), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
++                    }
++                }
++                HorizontalDivider(Modifier.padding(vertical = 4.dp), thickness = .5.dp, color = Color.White.copy(alpha = .13f))
++                snapshot.stops.forEachIndexed { index, stop ->
++                    Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
++                        Box(if (index == snapshot.stops.lastIndex) Modifier.size(10.dp).border(2.dp, Color(0xFFEA4335), CircleShape)
++                            else Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
++                        Spacer(Modifier.width(10.dp))
++                        VoyagerPlannerField(stop.query, { onStopChanged(index, it) }, { onFieldFocused(index) },
++                            stringResource(if (index == snapshot.stops.lastIndex) R.string.native_route_to_hint else R.string.native_route_stop_hint), Modifier.weight(1f),
++                            autofocus = snapshot.stops.size == 1)
++                        if (searching && activeField == index) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
++                        if (snapshot.stops.size > 1) {
++                            IconButton(onClick = { onRemoveStop(index) }, Modifier.size(28.dp)) {
++                                Icon(Icons.Rounded.Close, stringResource(R.string.voyager_route_remove_stop), Modifier.size(16.dp))
++                            }
++                            var drag by remember(stop.id) { mutableFloatStateOf(0f) }
++                            Icon(Icons.Rounded.DragHandle, stringResource(R.string.voyager_route_reorder_stop),
++                                Modifier.size(24.dp).pointerInput(stop.id, snapshot.stops.size) {
++                                    detectDragGesturesAfterLongPress(onDragStart = { drag = 0f }, onDrag = { change, amount -> change.consume(); drag += amount.y },
++                                        onDragEnd = { onMoveStop(index, (index + (drag / 44.dp.toPx()).roundToInt()).coerceIn(0, snapshot.stops.lastIndex)) })
++                                }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
++                        }
++                    }
++                }
++                if (snapshot.stops.size < NativeRoutePlanningSession.MAX_STOPS) TextButton(onClick = onAddStop, modifier = Modifier.height(40.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
++                    Icon(Icons.Rounded.AddLocationAlt, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
++                    Text(stringResource(R.string.native_route_add_stop), fontSize = 13.sp)
++                }
++                Spacer(Modifier.height(8.dp))
++                VoyagerRouteModes(snapshot.mode, true, onModeChanged)
++                Spacer(Modifier.height(10.dp))
++                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
++                    TextButton(onClick = onCancel, contentPadding = PaddingValues(horizontal = 12.dp)) {
++                        Text(stringResource(R.string.native_route_cancel), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
++                    }
++                    Spacer(Modifier.weight(1f))
++                    Button(onClick = { focusManager.clearFocus(); keyboard?.hide(); onCalculate() }, enabled = canCalculate,
++                        modifier = Modifier.heightIn(min = 50.dp),
++                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(disabledContainerColor = Color.White.copy(alpha = .13f), disabledContentColor = Color.White),
++                        shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
++                        Icon(if (snapshot.mode == NativeRouteTransportMode.Walking) Icons.Rounded.DirectionsWalk else Icons.Rounded.Navigation, null, Modifier.size(16.dp))
++                        Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.native_route_calculate), fontSize = 13.sp)
++                    }
++                }
++            }
++        }
++        if (searching || suggestions.isNotEmpty()) {
++            val top = if (split) 0.dp else with(density) { panelPixels.toDp() } + 8.dp
++            app.roadstr.core.ui.RoadstrGlassBox(
++                Modifier.align(Alignment.TopEnd).width(paneWidth).padding(top = top),
++                level = app.roadstr.core.ui.RoadstrGlassLevel.Strong,
++                shape = RoundedCornerShape(22.dp),
++            ) {
++                androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth()) {
++                    if (searching) item { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) } }
++                    items(suggestions.size) { index ->
++                        val result = suggestions[index]
++                        app.roadstr.feature.search.VoyagerSearchRow(result.emoji, result.title, result.subtitle, result.distanceLabel) {
++                            focusManager.clearFocus(); keyboard?.hide(); onSelect(result)
++                        }
++                    }
++                }
++            }
++        }
++    }
++}
++
++@Composable
++private fun VoyagerPlannerField(value: String, onChange: (String) -> Unit, onFocus: () -> Unit,
++                                hint: String, modifier: Modifier, selectAll: Boolean = false, autofocus: Boolean = false) {
++    val requester = remember { FocusRequester() }
++    LaunchedEffect(Unit) { if (autofocus) requester.requestFocus() }
++    val interactions = remember { MutableInteractionSource() }
++    var editing by remember { mutableStateOf(TextFieldValue(value)) }
++    if (selectAll) LaunchedEffect(interactions) {
++        interactions.interactions.collect { event ->
++            if (event is PressInteraction.Release) {
++                // Select after the field has placed its cursor, including on repeated taps.
++                androidx.compose.runtime.withFrameNanos { }
++                editing = editing.copy(selection = TextRange(0, editing.text.length))
++            }
++        }
++    }
++    LaunchedEffect(value) { if (editing.text != value) editing = TextFieldValue(value, selection = TextRange(value.length)) }
++    BasicTextField(editing, onValueChange = {
++        val changed = editing.text != it.text
++        editing = it
++        if (changed) onChange(it.text)
++    }, singleLine = true, interactionSource = interactions,
++        modifier = modifier.focusRequester(requester).onFocusChanged { state ->
++            if (state.isFocused) onFocus()
++        }, textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, lineHeight = 20.sp),
++        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
++        decorationBox = { input -> if (editing.text.isEmpty()) Text(hint, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); input() })
++}
++
++@Composable
++private fun VoyagerRouteModes(mode: NativeRouteTransportMode, enabled: Boolean, onChange: (NativeRouteTransportMode) -> Unit) {
++    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
++            VoyagerRouteModeChip(NativeRouteTransportMode.Driving, mode == NativeRouteTransportMode.Driving, enabled, onChange)
++            VoyagerRouteModeChip(NativeRouteTransportMode.Cycling, mode == NativeRouteTransportMode.Cycling, enabled, onChange)
++            VoyagerRouteModeChip(NativeRouteTransportMode.Walking, mode == NativeRouteTransportMode.Walking || mode == NativeRouteTransportMode.Transit, enabled, onChange)
++        }
++        if (mode == NativeRouteTransportMode.Walking || mode == NativeRouteTransportMode.Transit) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            VoyagerRouteModeChip(NativeRouteTransportMode.Walking, mode == NativeRouteTransportMode.Walking, enabled, onChange)
++            VoyagerRouteModeChip(NativeRouteTransportMode.Transit, mode == NativeRouteTransportMode.Transit, enabled, onChange)
++        }
++    }
++}
++
++@Composable
++private fun VoyagerRouteModeChip(mode: NativeRouteTransportMode, selected: Boolean, enabled: Boolean, onChange: (NativeRouteTransportMode) -> Unit) {
++    val icon = when (mode) { NativeRouteTransportMode.Driving -> Icons.Rounded.DirectionsCar; NativeRouteTransportMode.Cycling -> Icons.Rounded.DirectionsBike
++        NativeRouteTransportMode.Walking -> Icons.Rounded.DirectionsWalk; NativeRouteTransportMode.Transit -> Icons.Rounded.DirectionsBus }
++    val label = stringResource(when (mode) { NativeRouteTransportMode.Driving -> R.string.native_route_mode_car; NativeRouteTransportMode.Cycling -> R.string.native_route_mode_bike
++        NativeRouteTransportMode.Walking -> R.string.native_route_mode_walk; NativeRouteTransportMode.Transit -> R.string.native_route_mode_transit })
++    val shape = RoundedCornerShape(15.dp)
++    val foreground = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
++    Row(Modifier.clip(shape)
++        .then(if (selected) Modifier.background(Brush.linearGradient(listOf(Color(0xFFB88CFF), MaterialTheme.colorScheme.primary)))
++            else Modifier.background(Color.White.copy(alpha = .055f)))
++        .border(1.dp, Color.White.copy(alpha = if (selected) .28f else .13f), shape)
++        .clickable(enabled = enabled, role = Role.RadioButton) { onChange(mode) }
++        .semantics { this.selected = selected }
++        .padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
++        Icon(icon, null, Modifier.size(15.dp), tint = foreground)
++        Spacer(Modifier.width(6.dp))
++        Text(label, fontSize = 12.sp, lineHeight = 17.14.sp, color = foreground,
++            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold)
++    }
++}
++
++/** The Flutter alternatives widget always returns this compact driving bar. */
++@Composable
++private fun VoyagerRouteAlternatives(snapshot: NativeRoutePlanningSnapshot, onSelect: (Int) -> Unit,
++                                     onConfirm: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
++    val colors = MaterialTheme.colorScheme
++    Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp), contentAlignment = Alignment.BottomCenter) {
++        Surface(shape = RoundedCornerShape(20.dp), color = colors.surface,
++            border = BorderStroke(.5.dp, colors.outline), shadowElevation = 6.dp) {
++            Row(Modifier.then(if (snapshot.alternatives.size > 1) Modifier.fillMaxWidth() else Modifier)
++                .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
++                if (snapshot.alternatives.size > 1) {
++                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                        snapshot.alternatives.forEachIndexed { index, route ->
++                            val chosen = snapshot.selectedIndex == index
++                            Surface(onClick = { onSelect(index) }, shape = RoundedCornerShape(14.dp),
++                                color = if (chosen) colors.primary.copy(alpha = .18f) else Color.Transparent,
++                                border = BorderStroke(1.dp, if (chosen) colors.primary else colors.outline),
++                                modifier = Modifier.widthIn(min = 92.dp).heightIn(min = 56.dp).semantics { selected = chosen; role = Role.RadioButton }) {
++                                Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center) {
++                                    Text(route.durationText(), fontSize = 17.sp, lineHeight = 24.3.sp, fontWeight = FontWeight.Bold, maxLines = 1)
++                                    Text(route.distanceLabel, fontSize = 13.sp, lineHeight = 18.6.sp, color = colors.onSurfaceVariant, maxLines = 1)
++                                }
++                            }
++                        }
++                    }
++                    Spacer(Modifier.width(12.dp))
++                }
++                Surface(onClick = onCancel, shape = RoundedCornerShape(16.dp), color = Color.Transparent,
++                    border = BorderStroke(1.dp, colors.outline), modifier = Modifier.height(64.dp)) {
++                    Box(Modifier.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
++                        Icon(Icons.Rounded.Close, stringResource(R.string.native_route_cancel), Modifier.size(26.dp), tint = colors.onSurfaceVariant)
++                    }
++                }
++                Spacer(Modifier.width(10.dp))
++                Surface(onClick = onConfirm, shape = RoundedCornerShape(16.dp), color = colors.primary,
++                    modifier = Modifier.height(64.dp)) {
++                    Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
++                        Icon(if (snapshot.mode == NativeRouteTransportMode.Walking) Icons.Rounded.DirectionsWalk else Icons.Rounded.Navigation,
++                            null, Modifier.size(24.dp), tint = Color.White)
++                        Spacer(Modifier.width(10.dp))
++                        Text(stringResource(R.string.native_route_start), color = Color.White, fontSize = 17.sp,
++                            lineHeight = 24.3.sp, fontWeight = FontWeight.Bold, maxLines = 1)
++                    }
++                }
++            }
++        }
++    }
++}
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/search/NativeSearchOverlay.kt b/android/app/src/main/kotlin/app/roadstr/feature/search/NativeSearchOverlay.kt
+index 2dee3de..b02068f 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/search/NativeSearchOverlay.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/search/NativeSearchOverlay.kt
+@@ -7,8 +7,32 @@ import androidx.compose.animation.fadeOut
+ import androidx.compose.animation.slideInVertically
+ import androidx.compose.animation.slideOutVertically
+ import androidx.annotation.StringRes
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.BoxWithConstraints
++import androidx.compose.foundation.text.BasicTextField
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.ui.focus.FocusRequester
++import androidx.compose.ui.focus.focusRequester
++import androidx.compose.ui.platform.LocalFocusManager
++import androidx.compose.ui.platform.LocalSoftwareKeyboardController
++import androidx.compose.ui.graphics.SolidColor
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.unit.sp
++import androidx.compose.material.icons.rounded.Search
++import androidx.compose.material.icons.rounded.Close
++import androidx.compose.material.icons.rounded.NearMe
++import app.roadstr.core.ui.RoadstrGlassBox
++import app.roadstr.core.ui.RoadstrGlassLevel
+ import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.clickable
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.ui.draw.alpha
++import androidx.compose.material.icons.outlined.LocationOn
++import androidx.compose.material.icons.rounded.History
+ import androidx.compose.foundation.horizontalScroll
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+@@ -22,8 +46,10 @@ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.sizeIn
+ import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.layout.widthIn
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.foundation.lazy.LazyListScope
++import androidx.compose.foundation.lazy.items
+ import androidx.compose.foundation.lazy.itemsIndexed
+ import androidx.compose.foundation.rememberScrollState
+ import androidx.compose.foundation.shape.RoundedCornerShape
+@@ -85,6 +111,12 @@ fun NativeSearchOverlay(
+     onOpenWebResult: (String) -> Unit = {},
+     onOpenWebPlace: (String) -> Unit = {},
+ ) {
++    if (app.roadstr.feature.home.LocalNativeHostVoyagerSkin.current) {
++        VoyagerSearchOverlay(snapshot, onQueryChanged, onSubmit, onClearQuery, onDismiss, onNearby,
++            onSelectResult, onSelectFavorite, onSelectHistory, onClearHistory, modifier,
++            onSearchWeb, onConfirmWeb, onDeclineWeb, onOpenWebResult, onOpenWebPlace)
++        return
++    }
+     val hint = androidx.compose.ui.res.stringResource(R.string.native_search_hint)
+     AnimatedVisibility(
+         visible = snapshot.status != NativeSearchUiStatus.Hidden,
+@@ -201,6 +233,154 @@ fun NativeSearchOverlay(
+     }
+ }
+ 
++@Composable
++private fun VoyagerSearchOverlay(
++    snapshot: NativeSearchUiSnapshot, onQueryChanged: (String) -> Unit, onSubmit: (String) -> Unit,
++    onClearQuery: () -> Unit, onDismiss: () -> Unit, onNearby: (NativeSearchNearbyCategory) -> Unit,
++    onSelectResult: (NativeSearchResultPresentation) -> Unit, onSelectFavorite: (NativeSearchFavoritePresentation) -> Unit,
++    onSelectHistory: (NativeSearchHistoryPresentation) -> Unit, onClearHistory: () -> Unit, modifier: Modifier,
++    onSearchWeb: () -> Unit, onConfirmWeb: () -> Unit, onDeclineWeb: () -> Unit,
++    onOpenWebResult: (String) -> Unit, onOpenWebPlace: (String) -> Unit,
++) {
++    if (snapshot.status == NativeSearchUiStatus.Hidden) return
++    app.roadstr.feature.home.NativeHostMapTheme {
++        val focus = remember { FocusRequester() }
++        val keyboard = LocalSoftwareKeyboardController.current
++        val focusManager = LocalFocusManager.current
++        LaunchedEffect(Unit) { focus.requestFocus() }
++        BoxWithConstraints(modifier.widthIn(max = 560.dp).fillMaxWidth()) {
++            val availableHeight = maxHeight
++            val compact = availableHeight < 180.dp
++            val scroll = rememberScrollState()
++            Column(if (compact && snapshot.query.isEmpty()) Modifier.verticalScroll(scroll) else Modifier) {
++                RoadstrGlassBox(level = RoadstrGlassLevel.Strong, shape = RoundedCornerShape(22.dp)) {
++                    Row(Modifier.fillMaxWidth().height(if (compact) 48.dp else 58.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
++                        Box(Modifier.size(38.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = .14f), RoundedCornerShape(13.dp))
++                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .26f), RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
++                            Icon(Icons.Rounded.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
++                        }
++                        Spacer(Modifier.width(10.dp))
++                        BasicTextField(snapshot.query, onQueryChanged, Modifier.weight(1f).focusRequester(focus), singleLine = true,
++                            textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
++                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { onSubmit(snapshot.query) }),
++                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), decorationBox = { input ->
++                                if (snapshot.query.isEmpty()) Text(androidx.compose.ui.res.stringResource(R.string.native_search_hint),
++                                    fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
++                                input()
++                            })
++                        if (snapshot.query.isNotEmpty()) IconButton(onClick = {
++                            onClearQuery(); focusManager.clearFocus(); keyboard?.hide(); onDismiss()
++                        }) { Icon(Icons.Rounded.Close, androidx.compose.ui.res.stringResource(R.string.native_search_close), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
++                    }
++                }
++                Spacer(Modifier.height(8.dp))
++                if (snapshot.query.isEmpty()) {
++                    RoadstrGlassBox(level = RoadstrGlassLevel.Medium, shape = RoundedCornerShape(22.dp)) {
++                        Column {
++                            Row(Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
++                                Icon(Icons.Rounded.NearMe, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
++                                Spacer(Modifier.width(6.dp))
++                                Text(androidx.compose.ui.res.stringResource(if (snapshot.nearbyEnabled) R.string.native_search_nearby else R.string.native_search_nearby_needs_gps),
++                                    fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
++                            }
++                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                                NativeSearchNearbyCategory.entries.filter { it != NativeSearchNearbyCategory.Transit }.forEach { category ->
++                                    val selected = category == snapshot.selectedNearby
++                                    Surface(onClick = { onNearby(category) }, enabled = snapshot.nearbyEnabled,
++                                        modifier = Modifier.alpha(if (snapshot.nearbyEnabled) 1f else .4f),
++                                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .16f) else Color.White.copy(alpha = .055f),
++                                        shape = RoundedCornerShape(12.dp), border = if (selected) BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = .72f))
++                                            else BorderStroke(.8.dp, Color.White.copy(alpha = .13f))) {
++                                        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
++                                            Text(category.emoji, fontSize = 15.sp, lineHeight = 15.sp)
++                                            Spacer(Modifier.width(6.dp)); Text(androidx.compose.ui.res.stringResource(category.labelResource()), fontSize = 13.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold)
++                                        }
++                                    }
++                                }
++                            }
++                        }
++                    }
++                    Spacer(Modifier.height(8.dp))
++                }
++                val hasRows = snapshot.favorites.isNotEmpty() || snapshot.results.isNotEmpty() || (snapshot.query.isEmpty() && snapshot.history.isNotEmpty()) ||
++                    snapshot.status in listOf(NativeSearchUiStatus.Loading, NativeSearchUiStatus.EmptyNearby, NativeSearchUiStatus.Unavailable) || snapshot.web != NativeSearchWeb.Hidden
++                if (hasRows) RoadstrGlassBox(level = RoadstrGlassLevel.Strong, shape = RoundedCornerShape(22.dp)) {
++                    val limit = if (compact && snapshot.query.isEmpty()) 460.dp else availableHeight.coerceAtMost(460.dp)
++                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = limit)) {
++                        if (snapshot.favorites.isNotEmpty()) {
++                            item { SearchSectionHeading("♥", androidx.compose.ui.res.stringResource(R.string.native_search_favorites)) }
++                            items(snapshot.favorites) { favorite -> VoyagerSearchRow("♥", favorite.label, favorite.address) { onSelectFavorite(favorite) } }
++                        }
++                        snapshot.notice?.let { item { SearchNoticeRow(it) } }
++                        if (snapshot.status == NativeSearchUiStatus.Loading) item { SearchLoadingState() }
++                        else if (snapshot.status == NativeSearchUiStatus.EmptyNearby) item { SearchEmptyState(R.string.native_search_nearby_empty) }
++                        else if (snapshot.status == NativeSearchUiStatus.EmptyResults) item { SearchEmptyState(R.string.native_search_no_results) }
++                        else items(snapshot.results) { result ->
++                            VoyagerSearchRow(result.emoji, result.title, result.subtitle, result.distanceLabel, compact) { onSelectResult(result) }
++                        }
++                        webItems(snapshot.web, onSearchWeb, onConfirmWeb, onDeclineWeb, onOpenWebResult, onOpenWebPlace)
++                        if (snapshot.query.isEmpty() && snapshot.history.isNotEmpty()) {
++                            item { VoyagerHistoryHeading(onClearHistory) }
++                            items(snapshot.history) { history ->
++                                VoyagerHistoryRow(history) { onSelectHistory(history) }
++                            }
++                            item { Spacer(Modifier.height(6.dp)) }
++                        }
++                    }
++                }
++            }
++        }
++    }
++}
++
++@Composable
++private fun VoyagerHistoryHeading(onClear: () -> Unit) {
++    Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 4.dp),
++        verticalAlignment = Alignment.CenterVertically) {
++        Icon(Icons.Rounded.History, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
++        Spacer(Modifier.width(6.dp))
++        Text(androidx.compose.ui.res.stringResource(R.string.native_search_history), Modifier.weight(1f).semantics { heading() },
++            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
++        TextButton(onClick = onClear, modifier = Modifier.sizeIn(minHeight = 48.dp)) {
++            Text(androidx.compose.ui.res.stringResource(R.string.native_search_clear_history), fontSize = 12.sp)
++        }
++    }
++}
++
++@Composable
++private fun VoyagerHistoryRow(history: NativeSearchHistoryPresentation, onClick: () -> Unit) {
++    Row(Modifier.fillMaxWidth().heightIn(min = if (history.subtitle.isBlank()) 48.dp else 64.dp)
++        .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
++        verticalAlignment = Alignment.CenterVertically) {
++        Icon(Icons.Outlined.LocationOn, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
++        Spacer(Modifier.width(20.dp))
++        Column {
++            Text(history.title, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
++            if (history.subtitle.isNotBlank()) Text(history.subtitle, fontSize = 12.sp, lineHeight = 17.sp,
++                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
++        }
++    }
++}
++
++@Composable
++internal fun VoyagerSearchRow(symbol: String, title: String, subtitle: String, trailing: String? = null, compact: Boolean = false, onClick: () -> Unit) {
++    Row(Modifier.fillMaxWidth().heightIn(min = if (compact || subtitle.isEmpty()) 56.dp else 72.dp).clickable(onClick = onClick)
++        .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
++        Box(Modifier.size(36.dp).background(Color.White.copy(alpha = .07f), RoundedCornerShape(10.dp))
++            .border(.9.dp, Color.White.copy(alpha = .13f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
++            Text(symbol, fontSize = 18.sp, lineHeight = 18.sp)
++        }
++        Spacer(Modifier.width(16.dp))
++        Column(Modifier.weight(1f)) {
++            Text(title, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
++            if (subtitle.isNotEmpty()) Text(subtitle, fontSize = 12.sp, lineHeight = 17.14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
++                maxLines = 1, overflow = TextOverflow.Ellipsis)
++        }
++        trailing?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
++    }
++    HorizontalDivider(color = Color.White.copy(alpha = .13f), thickness = .5.dp)
++}
++
+ @Composable
+ private fun ExploreChoices(selected: ExploreCategory, onExplore: (ExploreCategory) -> Unit) {
+     Column(modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)) {
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/search/NativeSearchPresentation.kt b/android/app/src/main/kotlin/app/roadstr/feature/search/NativeSearchPresentation.kt
+index 35b8ed0..ca8da37 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/search/NativeSearchPresentation.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/search/NativeSearchPresentation.kt
+@@ -326,6 +326,15 @@ class NativeSearchSession(initialImperial: Boolean = false) {
+         true
+     }
+ 
++    /** Keep the exact edit buffer, including a space typed before the next word. */
++    fun beginSuggestions(revision: Long): Boolean = synchronized(lock) {
++        val current = _state.value
++        if (revision != this.revision || current.status != NativeSearchUiStatus.Browsing ||
++            current.query.isBlank()) return false
++        _state.value = current.copy(status = NativeSearchUiStatus.Loading)
++        true
++    }
++
+     fun beginNearby(revision: Long, category: NativeSearchNearbyCategory): Boolean =
+         synchronized(lock) {
+             require(revision >= 0) { "Search revision must be non-negative" }
+diff --git a/android/app/src/main/kotlin/app/roadstr/service/search/NativeSearchService.kt b/android/app/src/main/kotlin/app/roadstr/service/search/NativeSearchService.kt
+index 3aaaf7e..87b3842 100644
+--- a/android/app/src/main/kotlin/app/roadstr/service/search/NativeSearchService.kt
++++ b/android/app/src/main/kotlin/app/roadstr/service/search/NativeSearchService.kt
+@@ -134,6 +134,10 @@ class NativeSearchService(
+         return SearchResponseProtocol.parseNominatimReverse(response.bodyUtf8)
+     }
+ 
++    /** Exact provider boundary retained by the Voyager Flutter host. */
++    suspend fun searchVoyager(query: String, near: SearchResponsePoint?): List<SearchResult> =
++        SearchRankingProtocol.rankVoyagerResults(query, guardedProviderCall { searchNominatim(query, near) }, near)
++
+     private suspend fun searchNominatim(
+         query: String,
+         near: SearchResponsePoint?,
+diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeNavigationRuntime.kt b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeNavigationRuntime.kt
+index cefa1d1..dbf6213 100644
+--- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeNavigationRuntime.kt
++++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeNavigationRuntime.kt
+@@ -5,7 +5,6 @@ import android.os.SystemClock
+ import app.roadstr.core.network.RoutingProviderConfigProtocol
+ import app.roadstr.core.network.RoutingProviderConfiguration
+ import app.roadstr.core.network.RoutingParsedRoute
+-import app.roadstr.core.network.SearchResponsePoint
+ import app.roadstr.feature.navigation.NativeNavigationHost
+ import app.roadstr.feature.navigation.NativeNavigationPlatform
+ import app.roadstr.feature.navigation.NativeNavigationRerouteRequest
+@@ -357,13 +356,8 @@ class NativeNavigationRuntime(
+         request: NativeNavigationRerouteRequest,
+         settings: NativeNavigationSettings,
+     ): RoutingParsedRoute? = gateway.reroute(
+-        origin = SearchResponsePoint(request.origin.latitude, request.origin.longitude),
+-        destination = SearchResponsePoint(request.destination.latitude, request.destination.longitude),
+-        mode = request.mode,
++        request = request,
+         languageCode = settings.languageCode,
+-        speedKilometresPerHour = request.speedKilometresPerHour,
+-        headingDegrees = request.headingDegrees,
+-        straightLineDistanceMeters = request.straightLineDistanceMeters,
+         avoidUnpavedRoads = settings.avoidUnpavedRoads,
+     ).firstOrNull()
+ 
+diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestJourneyGateway.kt b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestJourneyGateway.kt
+index 4aef085..d5c66e9 100644
+--- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestJourneyGateway.kt
++++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestJourneyGateway.kt
+@@ -102,6 +102,7 @@ class NativeRoadTestJourneyGateway(
+     private val localRoutingEngine: RoutingEngine? = null,
+     private val overpassEndpoint: String? = null,
+     names: NativeLiveStoreNames = NativeLiveStoreNames(),
++    private val voyagerMapParity: Boolean = false,
+ ) : NativeShellJourneyGateway {
+     private val context = context.applicationContext
+     private val history = NativeRoadTestSearchHistoryStore(context, names)
+@@ -125,7 +126,7 @@ class NativeRoadTestJourneyGateway(
+         near: SearchResponsePoint?,
+         languageCode: String,
+         onPartial: (List<SearchResult>) -> Unit,
+-    ): List<SearchResult> = coroutineScope {
++    ): List<SearchResult> = if (voyagerMapParity) searchService.searchVoyager(query, near) else coroutineScope {
+         val places = async {
+             searchService.search(
+                 query = NativeSearchQuery(
+@@ -233,6 +234,8 @@ class NativeRoadTestJourneyGateway(
+         avoidHighwaysAndTolls: Boolean,
+         avoidUnpavedRoads: Boolean,
+     ): List<RoutingParsedRoute> {
++        // The reference MapLibre screen requests Italian instructions for every UI language.
++        val routeLanguage = if (voyagerMapParity) "it" else languageCode
+         require(mode != NativeRouteTransportMode.Transit) {
+             "Public transport is not available in the road-test routing gateway"
+         }
+@@ -243,7 +246,7 @@ class NativeRoadTestJourneyGateway(
+                 destination,
+                 via,
+                 mode,
+-                languageCode,
++                routeLanguage,
+                 avoidHighwaysAndTolls,
+                 avoidUnpavedRoads,
+                 local.installed,
+@@ -254,7 +257,7 @@ class NativeRoadTestJourneyGateway(
+             destination,
+             via,
+             mode,
+-            languageCode,
++            routeLanguage,
+             avoidHighwaysAndTolls,
+             avoidUnpavedRoads,
+         )
+@@ -520,6 +523,8 @@ class NativeRoadTestJourneyGateway(
+         straightLineDistanceMeters: Double,
+         avoidUnpavedRoads: Boolean,
+     ): List<RoutingParsedRoute> {
++        // The reference MapLibre screen requests Italian instructions for every UI language.
++        val routeLanguage = if (voyagerMapParity) "it" else languageCode
+         require(mode != NativeRouteTransportMode.Transit) {
+             "Public transport is not available in the road-test routing gateway"
+         }
+@@ -527,7 +532,7 @@ class NativeRoadTestJourneyGateway(
+             origin = origin.toRoutingPoint(),
+             destination = destination.toRoutingPoint(),
+             configuration = routingConfiguration(),
+-            languageCode = languageCode,
++            languageCode = routeLanguage,
+             vehicle = mode.wireValue,
+             requestAlternatives = false,
+             originBearingDegrees = headingDegrees,
+@@ -536,14 +541,14 @@ class NativeRoadTestJourneyGateway(
+         var standard: List<RoutingParsedRoute> = emptyList()
+         val preferred = when {
+             local != null -> localRoutes(
+-                origin, destination, emptyList(), mode, languageCode,
++                origin, destination, emptyList(), mode, routeLanguage,
+                 avoidHighwaysAndTolls = false,
+                 avoidUnpavedRoads = avoidUnpavedRoads,
+                 installed = local.installed,
+             )
+             // Offline routing on, but this trip may and does go online: the same answer routes() gives.
+             offlineSettings().enabled -> onlineRoutes(
+-                origin, destination, emptyList(), mode, languageCode,
++                origin, destination, emptyList(), mode, routeLanguage,
+                 avoidHighwaysAndTolls = false,
+                 avoidUnpavedRoads = avoidUnpavedRoads,
+             )
+@@ -560,7 +565,7 @@ class NativeRoadTestJourneyGateway(
+                                 origin = origin.toRoutingPoint(),
+                                 destination = destination.toRoutingPoint(),
+                                 mode = RoutingAvoidanceMode.OFF_ROAD,
+-                                languageCode = languageCode,
++                                languageCode = routeLanguage,
+                             ),
+                         )
+                     }.getOrNull()
+@@ -583,7 +588,7 @@ class NativeRoadTestJourneyGateway(
+         if (headingDegrees == null) throw NativeRoutingException(NativeRoutingFailureKind.UTurnRejected)
+         val directed = try {
+             localRoutes(
+-                origin, destination, emptyList(), mode, languageCode,
++                origin, destination, emptyList(), mode, routeLanguage,
+                 avoidHighwaysAndTolls = false,
+                 avoidUnpavedRoads = avoidUnpavedRoads,
+                 installed = local.installed,

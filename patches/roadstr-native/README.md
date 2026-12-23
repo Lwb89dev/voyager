@@ -1,21 +1,34 @@
 # Roadstr native integration patches
 
-These patches are applied by `tools/update_roadstr.sh` to the generated `.roadstr-native` mirror. They are not a second navigation implementation and must stay small enough to propose as general upstream modularization changes.
+These patches are applied by `tools/update_roadstr.sh` to the generated `.roadstr-native` mirror. They keep Voyager's integration cleanly layered over the pinned upstream Roadstr commit in `roadstr-integration/upstream.properties` instead of forking routing, rendering, or guidance.
 
-- `0001-reusable-native-library.patch`: exposes the existing Compose activity/runtime for embedding and moves the unchanged guidance holder into the shared Flutter-free source graph. Voyager's separate AAR build includes the production navigation services. Default upstream application behavior remains unchanged.
+## Upstream-ready embedding & privacy primitives (`0001`–`0006`)
+
+- `0001-reusable-native-library.patch`: exposes the existing Compose activity/runtime for embedding and moves the unchanged guidance holder into the shared Flutter-free source graph. Default upstream application behavior remains unchanged.
 - `0002-voice-embedding.patch`: exposes the existing speech gateways to the host activity without introducing a second speech engine.
-- `0003-brightness-embedding-policy.patch`: adds an optional host-provided maximum screen-brightness policy. Upstream remains at 1.0 by default; Voyager supplies 0.75 and applies it to the runtime and settings slider.
-- `0004-host-navigation-commands.patch`: adds an optional one-slot host command bus. The shell runs stop, saved-place navigation, search, and nearby parking or charging through the existing journey coordinator and navigation session. With no command, upstream behavior is unchanged. Host speech uses the existing ambient voice queue so a navigation maneuver is not interrupted.
-- `0005-host-chrome-clearance.patch`: tells the host when a Roadstr page owns the screen, so the host bar can step aside. Map sheets and guidance do not. With no listener, upstream behavior is unchanged.
-- `0006-remove-google-fallbacks.patch`: removes the Google and Startpage (Google-proxied) browser search options from `NativeSettingsSearchEngine` (falling back to Qwant if previously stored) and restricts the search speech fallback to the open-source `app.offlinespeechtotext` package rather than launching the generic system recognizer.
+- `0003-brightness-embedding-policy.patch`: adds an optional host-provided maximum screen-brightness policy. Upstream remains at 1.0 by default; Voyager supplies 0.75 for the optional Roadstr slider and defaults `min_brightness` to `0.0` (system brightness untouched).
+- `0004-host-navigation-commands.patch`: adds an optional one-slot host command bus so the host can drive stop, saved-place navigation, search, and nearby parking/charging through the existing journey coordinator and navigation session.
+- `0005-host-chrome-clearance.patch`: tells the host when a full-screen Roadstr page owns the screen, so the host bar can step aside cleanly.
+- `0006-remove-google-fallbacks.patch`: removes Google and Startpage browser search options from `NativeSettingsSearchEngine` (falling back to Qwant if previously stored) and restricts search speech fallback to the open-source `app.offlinespeechtotext` package.
 
-- `0012-kokoro-graph-runtime.patch`: disables ONNX graph transformations for the mixed-precision Kokoro model, avoiding the ONNX 1.23 session-creation crash reproduced on the x86_64 emulator. Existing providers, asset verification and other voice models are unchanged. Female/Male preview state transitions passed after a cold start; ARM performance and audible output still need device verification.
-- `0013-voyager-search-history-and-landscape-input.patch`: adds debounced Voyager place suggestions while typing, writes selected places to encrypted search history, and presents the planner and search panel in a usable split layout with the keyboard open in landscape. The patch also keeps the host controls clear of the keyboard and respects display cutouts.
-- `0014-voyager-navigation-waypoints.patch`: sends a selected place from the active trip's Add stop search through the existing route gateway with the original destination and any pending intermediate stops. The active guidance and old route remain in place if a replacement route fails. Reached stops are retired in route order.
-- `0015-voyager-public-reporter-profile.patch`: opens a report author's native profile from report details, applies that author's Nostr visibility preference, and loads their reports and zap balance in parallel when public. Copying the displayed npub targets the profile currently open.
-- `0016-voyager-profile-report-details.patch`: adds reverse-geocoded addresses and per-report zap totals to profile history, and reuses the bounded, HTTPS-only profile image loader for public reporter avatars in report details.
-- `0017-voyager-sheets-and-dialogs-parity.patch`: aligns Voyager-skin Parking, Map long-press context menu, Report composer/detail sheets, Report privacy notice, and Add/Edit Favorite dialog (with debounced address autocomplete) to Flutter's modal sheet/dialog chrome, restores Place Info card search-title priority, and prevents the ZTL warning banner from overlapping modal sheets or the home dashboard.
-- `0018-voyager-dark-map-solar-theme-and-dialogs.patch`: switches MapLibre to dark tiles when a dark Voyager theme or solar auto-dark is active, aligns solar auto-dark to Roadstr's `SunCalc` without overriding explicit dark choices back to light, matches the expanded home saved-place bookmark pill chip, uses the active theme accent on the compass arrow, and styles the Nostr prompt/export and zap dialogs to match Flutter.
-- `0019-voyager-home-ztl-and-label-polish.patch`: hides the ZTL warning banner while the expanded home drawer is open so it cannot overlap the card, and matches Flutter's `10.sp` quick-action label sizing in Voyager skin so longer localized labels (such as Italian `La mia posizione`) fit without truncation.
+## Disjoint Voyager integration & parity layers (`0007`–`0011`)
+
+Consolidated by subsystem with disjoint file sets so `git rebase` onto newer Roadstr releases avoids cascading conflicts:
+
+- `0007-voyager-voice-preview-and-kokoro-runtime.patch`: exposes safe voice previews without mutating saved gender and disables ONNX graph optimization for mixed-precision `model_q8f16.onnx` (avoiding the ONNX 1.23 `OrtSession.createSession` SIGSEGV).
+- `0008-voyager-search-planner-and-waypoints.patch`: aligns search ranking/autocomplete/history, multi-stop route planner (including landscape split layout and map-centre fallback), place details title priority, and active-navigation intermediate waypoints.
+- `0009-voyager-identity-profile-and-reports.patch`: enables optional local NIP-19 (`nsec`) login alongside Amber, visibility-aware public reporter profiles with enriched zap/address history, Notifications inbox styling, and Voyager-skin road-event/Nostr modal sheets & dialogs.
+- `0010-voyager-map-chrome-hud-and-sheets.patch`: applies Voyager skin to map glass visuals, compact home chrome & saved-place bookmark pills, theme-tinted compass, active navigation HUD & ZTL clearance, and modal Parking / map long-press sheets.
+- `0011-voyager-shell-and-host-integration.patch`: wires host live preferences (`adoptExternal`), full-bleed map/dark-tile & solar `SunCalc` auto-dark switching, host favorites bridge, ZTL overlay clearance, and Voyager modal dialog hooks into `NativeRoadstrShell` and `NativeRoadTestActivity`.
+
+## Tracking and upgrading upstream Roadstr
+
+- Verify all patches & native asset SHA-256 checksums offline against the pinned commit:
+  `python3 tools/roadstr_upstream.py verify`
+- Check if a newer Roadstr release tag exists and dry-run patches + checksums without touching `.roadstr-native`:
+  `python3 tools/roadstr_upstream.py check`
+- Rebase the patch series onto a new release tag using Git 3-way merge and export refreshed patches + `upstream.properties`:
+  `python3 tools/roadstr_upstream.py rebase --target v1.2.4 --export`
+- GitHub Actions (`.github/workflows/check-roadstr-upstream.yml`) also runs this check weekly (and on manual dispatch), compiles + tests clean candidates automatically, and opens/updates a single tracking issue when a new Roadstr release is published.
 
 Rebase against the exact pin in `roadstr-integration/upstream.properties`. Never skip a failed hunk or edit the generated mirror as a substitute for updating the patch.

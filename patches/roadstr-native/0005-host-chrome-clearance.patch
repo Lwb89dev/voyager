@@ -1,7 +1,8 @@
 diff --git a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
+index f46e24f..e6f6bd8 100644
 --- a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
 +++ b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
-@@ -405,6 +405,12 @@
+@@ -409,6 +409,12 @@ fun NativeRoadstrShell(
      /** Optional host command. Null leaves the shell exactly as upstream. */
      hostCommand: NativeHostCommand? = null,
      onHostCommandConsumed: (Long, NativeHostCommandStatus) -> Unit = { _, _ -> },
@@ -14,7 +15,7 @@ diff --git a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrS
  ) {
      val settingsSession = remember(initialSettings) { NativeSettingsSession(initialSettings) }
      val settingsState by settingsSession.state.collectAsState()
-@@ -1905,6 +1911,25 @@
+@@ -1970,6 +1976,25 @@ fun NativeRoadstrShell(
                  )
              }
          }
@@ -40,9 +41,9 @@ diff --git a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrS
          BackHandler(
              enabled = (
                  browserState.open ||
-@@ -4143,3 +4168,36 @@
-     }
-     }
+@@ -4236,3 +4261,36 @@ private tailrec fun android.content.Context.findActivity(): Activity? = when (th
+     is android.content.ContextWrapper -> baseContext.findActivity()
+     else -> null
  }
 +
 +/**
@@ -78,9 +79,10 @@ diff --git a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrS
 +    wikipediaOpen ||
 +    searchOpen
 diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
+index 6003602..2b694b8 100644
 --- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
 +++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
-@@ -427,7 +427,9 @@
+@@ -433,7 +433,9 @@ open class NativeRoadTestActivity : ComponentActivity() {
      protected open val shellMode: NativeShellMode = NativeShellMode.RoadTest
  
      @Composable
@@ -91,7 +93,7 @@ diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadT
          // Read once, after the gate has opened: what an import wrote is what the first frame shows.
          val nostrBridge = remember { buildNostr().also { nostr = it } }
          val meshBridge = remember { buildMesh(nostrBridge).also { mesh = it } }
-@@ -547,6 +549,7 @@
+@@ -554,6 +556,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
              },
              hostCommand = hostCommand,
              onHostCommandConsumed = hostCommands::consume,

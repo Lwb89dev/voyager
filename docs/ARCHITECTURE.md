@@ -1,5 +1,13 @@
 # Voyager architecture
 
+> **Note (v1.6.0)**: Voyager is now a native **Kotlin and Jetpack Compose**
+> Android application integrated with **Roadstr 1.6.0** via
+> `:roadstr-integration` and `patches/roadstr-native/`. For the active native
+> architecture see [`NATIVE_ARCHITECTURE.md`](NATIVE_ARCHITECTURE.md) and
+> [`UPSTREAM_INTEGRATION.md`](UPSTREAM_INTEGRATION.md). The document below is
+> preserved as historical design context from the original Flutter `0.2.4`
+> implementation.
+
 Voyager is an automotive dashboard: one app that a driver can use at a glance,
 combining navigation, music, weather, speech and telephony. It is built on
 [Roadstr](https://github.com/roadstrapp/roadstr-app) and shares its principles —

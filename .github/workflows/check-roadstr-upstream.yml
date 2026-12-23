@@ -1,0 +1,84 @@
+name: check-roadstr-upstream
+
+on:
+  schedule:
+    - cron: "0 8 * * 1"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Optional Roadstr tag or 40-char SHA (defaults to latest release tag)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check latest Roadstr upstream release and dry-run Voyager patches
+        id: upstream
+        run: |
+          ARGS=(check --report-file /tmp/roadstr-upstream-report.md --github-output "$GITHUB_OUTPUT" --prepare-mirror /tmp/roadstr-upstream-mirror)
+          if [[ -n "${{ github.event.inputs.target }}" ]]; then
+            ARGS+=(--target "${{ github.event.inputs.target }}")
+          fi
+          python3 tools/roadstr_upstream.py "${ARGS[@]}"
+
+      - name: Set up JDK 17 for candidate build
+        if: steps.upstream.outputs.can_build == 'true' && (steps.upstream.outputs.update_available == 'true' || github.event.inputs.target != '')
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK for candidate build
+        if: steps.upstream.outputs.can_build == 'true' && (steps.upstream.outputs.update_available == 'true' || github.event.inputs.target != '')
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install pinned Android SDK platform and NDK
+        if: steps.upstream.outputs.can_build == 'true' && (steps.upstream.outputs.update_available == 'true' || github.event.inputs.target != '')
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-36" "ndk;27.1.12297006"
+
+      - name: Test compile and JVM unit tests against candidate Roadstr release
+        id: build
+        continue-on-error: true
+        if: steps.upstream.outputs.can_build == 'true' && (steps.upstream.outputs.update_available == 'true' || github.event.inputs.target != '')
+        env:
+          ROADSTR_NATIVE_MIRROR: /tmp/roadstr-upstream-mirror
+        run: |
+          cd android
+          ./gradlew --max-workers=4 -Dorg.gradle.jvmargs=-Xmx3G -Pkotlin.daemon.jvmargs=-Xmx2G \
+            :roadstr-integration:compileDebugKotlin :app:testDebugUnitTest :app:assembleDebug
+
+      - name: Append candidate build result to report
+        run: |
+          if [[ "${{ steps.build.outcome }}" == "success" ]]; then
+            printf '\n- **Candidate Gradle build & JVM tests**: `passed`\n' >> /tmp/roadstr-upstream-report.md
+          elif [[ "${{ steps.build.outcome }}" == "failure" ]]; then
+            printf '\n- **Candidate Gradle build & JVM tests**: `failed` (see workflow run logs)\n' >> /tmp/roadstr-upstream-report.md
+          fi
+          cat /tmp/roadstr-upstream-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open or update upstream tracking issue when a newer Roadstr release exists
+        if: steps.upstream.outputs.update_available == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ steps.upstream.outputs.target_tag }}
+        run: |
+          TITLE="[Roadstr Upstream] Update available: ${TARGET_TAG}"
+          EXISTING="$(gh issue list --state open --search "\"${TITLE}\" in:title" --json number --jq '.[0].number // empty')"
+          if [[ -n "$EXISTING" ]]; then
+            gh issue edit "$EXISTING" --body-file /tmp/roadstr-upstream-report.md
+          else
+            gh issue create --title "$TITLE" --body-file /tmp/roadstr-upstream-report.md
+          fi

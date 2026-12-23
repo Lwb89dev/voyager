@@ -1,7 +1,8 @@
 diff --git a/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPanel.kt b/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPanel.kt
+index 855a562..d7a1d4d 100644
 --- a/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPanel.kt
 +++ b/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPanel.kt
-@@ -1767,8 +1767,6 @@
+@@ -1794,8 +1794,6 @@ private fun searchEngineName(value: NativeSettingsSearchEngine): String = when (
      NativeSettingsSearchEngine.Qwant -> "Qwant"
      NativeSettingsSearchEngine.Brave -> "Brave Search"
      NativeSettingsSearchEngine.DuckDuckGo -> "DuckDuckGo"
@@ -10,7 +11,7 @@ diff --git a/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSett
  }
  
  @Composable
-@@ -1777,8 +1775,6 @@
+@@ -1804,8 +1802,6 @@ private fun searchEngineDescription(value: NativeSettingsSearchEngine): String =
          NativeSettingsSearchEngine.Qwant -> R.string.native_settings_search_qwant_desc
          NativeSettingsSearchEngine.Brave -> R.string.native_settings_search_brave_desc
          NativeSettingsSearchEngine.DuckDuckGo -> R.string.native_settings_search_ddg_desc
@@ -20,9 +21,10 @@ diff --git a/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSett
  )
  
 diff --git a/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPresentation.kt b/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPresentation.kt
+index 168c25a..27e37d7 100644
 --- a/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPresentation.kt
 +++ b/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPresentation.kt
-@@ -29,9 +29,7 @@
+@@ -29,9 +29,7 @@ enum class NativeSettingsRoutingProvider(val storageValue: String) {
  enum class NativeSettingsSearchEngine(val storageValue: String, val displayName: String) {
      Qwant("qwant", "Qwant"),
      Brave("brave", "Brave"),
@@ -33,7 +35,7 @@ diff --git a/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSett
  
      /** The results page of this engine for [query], as Flutter's place panel builds it. */
      fun searchUrl(query: String): String {
-@@ -40,8 +38,6 @@
+@@ -40,8 +38,6 @@ enum class NativeSettingsSearchEngine(val storageValue: String, val displayName:
              Qwant -> "https://www.qwant.com/?q=$q"
              Brave -> "https://search.brave.com/search?q=$q"
              DuckDuckGo -> "https://duckduckgo.com/?q=$q"
@@ -43,9 +45,10 @@ diff --git a/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSett
      }
  
 diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
+index 2b694b8..1916c4a 100644
 --- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
 +++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
-@@ -607,25 +607,24 @@
+@@ -614,25 +614,24 @@ open class NativeRoadTestActivity : ComponentActivity() {
      }
  
      /**
@@ -68,12 +71,11 @@ diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadT
 -            offlineIntent
 -        } else {
 -            intent
--        }
--        runCatching { searchSpeechLauncher.launch(request) }
 +        if (packageManager.resolveActivity(offlineIntent, PackageManager.MATCH_DEFAULT_ONLY) == null) {
 +            Toast.makeText(this, R.string.native_speech_not_downloaded, Toast.LENGTH_LONG).show()
 +            return
-+        }
+         }
+-        runCatching { searchSpeechLauncher.launch(request) }
 +        runCatching { searchSpeechLauncher.launch(offlineIntent) }
              .onFailure {
 -                Toast.makeText(this, R.string.native_roadtest_no_app, Toast.LENGTH_LONG).show()

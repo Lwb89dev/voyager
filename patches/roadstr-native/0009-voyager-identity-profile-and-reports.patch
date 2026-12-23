@@ -1,175 +1,484 @@
---- a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
-+++ b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
-@@ -4066,6 +4066,10 @@ fun NativeRoadstrShell(
-                 NativeZtlWarningBanner(
-                     visible = !hostChromeObscured && ztlWarningKey != null && dismissedZtlWarning != ztlWarningKey &&
-                         !activeNavigationState.arrived &&
-+                        !parkingPanelVisible &&
-+                        contextMenuPoint == null &&
-+                        roadEventState.surface == app.roadstr.feature.report.NativeRoadEventSurface.Hidden &&
-+                        savedPlacesState.status == NativeSavedPlacesStatus.Hidden &&
-                         searchState.status == NativeSearchUiStatus.Hidden &&
-                         routePlanningState.status != NativeRoutePlanningStatus.Planner,
-                     inside = insideZtl,
-@@ -4178,7 +4182,79 @@ fun NativeRoadstrShell(
-                     )
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/activity/NativeActivityInboxPanel.kt b/android/app/src/main/kotlin/app/roadstr/feature/activity/NativeActivityInboxPanel.kt
+index 8c67ce9..65c0cc1 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/activity/NativeActivityInboxPanel.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/activity/NativeActivityInboxPanel.kt
+@@ -75,6 +75,12 @@ fun NativeActivityInboxPanel(
+             }
+         }
+     }
++    if (app.roadstr.feature.home.LocalNativeHostVoyagerSkin.current) {
++        VoyagerNotificationsScreen(snapshot, title, onClose = { onClose(snapshot.revision) }) {
++            ActivityRows(snapshot.items)
++        }
++        return
++    }
+     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+         Surface(
+             modifier = Modifier
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeShellNostrController.kt b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeShellNostrController.kt
+index c354739..9f372eb 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeShellNostrController.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeShellNostrController.kt
+@@ -364,6 +364,7 @@ class NativeShellReportController(
+     class EventView(
+         var public: Boolean = false,
+         var label: String? = null,
++        var pictureUrl: String? = null,
+         var editRequests: List<NativeRoadEventEditRequestInput> = emptyList(),
+         var zapSats: Long = 0,
+     )
+@@ -391,8 +392,12 @@ class NativeShellReportController(
+ 
+         scope.launch {
+             if (nostr.visibility.fetch(event.pubkey) != true) return@launch
+-            val label = nostr.profileLookup(event.pubkey)?.let { it.displayName ?: it.name }
+-            update { public = true; this.label = label }
++            val metadata = nostr.profileLookup(event.pubkey)
++            update {
++                public = true
++                label = metadata?.displayName ?: metadata?.name
++                pictureUrl = metadata?.pictureUrl
++            }
+         }
+         // The total can only be checked by asking the reporter's own Lightning server which key signs
+         // its receipts. Doing that for every report a driver opens would tell whoever runs that server
+@@ -458,6 +463,7 @@ class NativeShellReportController(
+         viewerPubkey = viewer,
+         reporterPublic = view.public,
+         reporterLabel = view.label,
++        reporterPictureUrl = view.pictureUrl,
+         editRequests = view.editRequests,
+     )
+ 
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeShellNostrHost.kt b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeShellNostrHost.kt
+index 226927f..a08d2d1 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeShellNostrHost.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeShellNostrHost.kt
+@@ -4,11 +4,13 @@ import android.os.Handler
+ import android.os.Looper
+ import android.widget.Toast
+ import androidx.annotation.StringRes
++import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.text.KeyboardOptions
+ import androidx.compose.material3.AlertDialog
+ import androidx.compose.material3.Button
+@@ -16,6 +18,11 @@ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.OutlinedTextField
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TextButton
++import androidx.compose.material3.TextField
++import androidx.compose.material3.TextFieldDefaults
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.sp
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.DisposableEffect
+ import androidx.compose.runtime.LaunchedEffect
+@@ -440,9 +447,21 @@ fun NativeShellPromptDialog(
+     } else {
+         true
+     }
++    val voyager = LocalNativeHostVoyagerSkin.current
++    val dark = MaterialTheme.colorScheme.background.red < 0.5f
++    val fieldFill = if (dark) Color(0xFF121224) else Color(0xFFF3F4F6)
+     AlertDialog(
+         onDismissRequest = onDismiss,
+-        title = { Text(stringResource(prompt.title)) },
++        containerColor = MaterialTheme.colorScheme.surface,
++        tonalElevation = if (voyager) 0.dp else 6.dp,
++        shape = RoundedCornerShape(if (voyager) 20.dp else 28.dp),
++        title = {
++            Text(
++                stringResource(prompt.title),
++                fontSize = if (voyager) 17.sp else MaterialTheme.typography.headlineSmall.fontSize,
++                fontWeight = if (voyager) FontWeight.Bold else FontWeight.Normal,
++            )
++        },
+         text = {
+             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                 prompt.description?.let {
+@@ -462,26 +481,65 @@ fun NativeShellPromptDialog(
+                     }
                  }
-                 if (favoriteEditorVisible) {
--                    AlertDialog(
-+                    val saveFavorite: (SearchResponsePoint?) -> Unit = { picked ->
-+                        favoriteEditorBusy = true
-+                        favoriteEditorError = false
-+                        journeyScope.launch {
-+                            val index = favoriteEditorIndex
-+                            val existing = index?.let { favorites.getOrNull(it) }
-+                            val point = picked ?: if (
-+                                existing != null &&
-+                                favoriteEditorAddress.trim() == favoriteEditorOriginalAddress.trim()
-+                            ) {
-+                                SearchResponsePoint(
-+                                    existing.point.latitude,
-+                                    existing.point.longitude,
+                 if (asksForText) {
+-                    OutlinedTextField(
+-                        value = text,
+-                        onValueChange = { text = it.take(MAX_PROMPT_CHARS) },
+-                        label = { Text(stringResource(prompt.hint)) },
+-                        singleLine = true,
+-                        isError = prompt.invalidText != null && text.isNotEmpty() && !valid,
+-                        visualTransformation = if (prompt.secret) {
+-                            PasswordVisualTransformation()
+-                        } else {
+-                            VisualTransformation.None
+-                        },
+-                        keyboardOptions = KeyboardOptions(
+-                            autoCorrectEnabled = false,
+-                            keyboardType = when {
+-                                prompt.secret -> KeyboardType.Password
+-                                prompt.numeric -> KeyboardType.Number
+-                                else -> KeyboardType.Uri
++                    if (voyager) {
++                        TextField(
++                            value = text,
++                            onValueChange = { text = it.take(MAX_PROMPT_CHARS) },
++                            modifier = Modifier.fillMaxWidth(),
++                            placeholder = {
++                                Text(
++                                    stringResource(prompt.hint),
++                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                                    fontSize = 14.sp,
 +                                )
+                             },
+-                        ),
+-                    )
++                            singleLine = true,
++                            isError = prompt.invalidText != null && text.isNotEmpty() && !valid,
++                            visualTransformation = if (prompt.secret) {
++                                PasswordVisualTransformation()
 +                            } else {
-+                                runCatching {
-+                                    journeyGateway?.search(
-+                                        query = favoriteEditorAddress.trim(),
-+                                        near = gpsSearchPoint,
-+                                        languageCode = voiceLanguage,
-+                                        onPartial = {},
-+                                    )?.firstOrNull()?.position
-+                                }.getOrNull()
-+                            }
-+                            if (point == null) {
-+                                favoriteEditorBusy = false
-+                                favoriteEditorError = true
-+                            } else {
-+                                val place = NativeSavedPlace(
-+                                    label = favoriteEditorLabel.trim(),
-+                                    address = favoriteEditorAddress.trim(),
-+                                    point = NativeMapPoint(point.latitude, point.longitude),
-+                                )
-+                                if (savedPlacesSession.upsert(savedPlacesState.revision, place, index)) {
-+                                    favorites = savedPlacesSession.state.value.favorites
-+                                    onFavoritesChanged(favorites)
-+                                    nostrHost?.favoritesChangedLocally(favorites)
-+                                    favoriteEditorVisible = false
-+                                } else {
-+                                    favoriteEditorError = true
-+                                }
-+                                favoriteEditorBusy = false
-+                            }
-+                        }
-+                    }
-+                    if (LocalNativeHostVoyagerSkin.current) {
-+                        app.roadstr.feature.saved.VoyagerFavoriteEditorDialog(
-+                            isEdit = favoriteEditorIndex != null,
-+                            initialTitle = favoriteEditorLabel,
-+                            label = favoriteEditorLabel,
-+                            address = favoriteEditorAddress,
-+                            busy = favoriteEditorBusy,
-+                            error = favoriteEditorError,
-+                            onLabelChange = {
-+                                favoriteEditorLabel = it
-+                                favoriteEditorError = false
++                                VisualTransformation.None
 +                            },
-+                            onAddressChange = {
-+                                favoriteEditorAddress = it
-+                                favoriteEditorError = false
-+                            },
-+                            onSearchSuggestions = { query ->
-+                                journeyGateway?.search(
-+                                    query = query,
-+                                    near = gpsSearchPoint,
-+                                    languageCode = voiceLanguage,
-+                                    onPartial = {},
-+                                ).orEmpty()
-+                            },
-+                            onDismiss = { favoriteEditorVisible = false },
-+                            onSave = saveFavorite,
++                            keyboardOptions = KeyboardOptions(
++                                autoCorrectEnabled = false,
++                                keyboardType = when {
++                                    prompt.secret -> KeyboardType.Password
++                                    prompt.numeric -> KeyboardType.Number
++                                    else -> KeyboardType.Uri
++                                },
++                            ),
++                            shape = RoundedCornerShape(12.dp),
++                            colors = TextFieldDefaults.colors(
++                                focusedContainerColor = fieldFill,
++                                unfocusedContainerColor = fieldFill,
++                                disabledContainerColor = fieldFill,
++                                focusedIndicatorColor = Color.Transparent,
++                                unfocusedIndicatorColor = Color.Transparent,
++                                disabledIndicatorColor = Color.Transparent,
++                            ),
 +                        )
-+                    } else AlertDialog(
-                         onDismissRequest = {
-                             if (!favoriteEditorBusy) favoriteEditorVisible = false
-                         },
-@@ -4229,51 +4305,7 @@ fun NativeRoadstrShell(
-                                 enabled = !favoriteEditorBusy &&
-                                     favoriteEditorLabel.isNotBlank() &&
-                                     favoriteEditorAddress.isNotBlank(),
--                                onClick = {
--                                    favoriteEditorBusy = true
--                                    favoriteEditorError = false
--                                    journeyScope.launch {
--                                        val index = favoriteEditorIndex
--                                        val existing = index?.let { favorites.getOrNull(it) }
--                                        val point = if (
--                                            existing != null &&
--                                            favoriteEditorAddress.trim() == favoriteEditorOriginalAddress.trim()
--                                        ) {
--                                            SearchResponsePoint(
--                                                existing.point.latitude,
--                                                existing.point.longitude,
--                                            )
--                                        } else {
--                                            runCatching {
--                                                journeyGateway?.search(
--                                                    query = favoriteEditorAddress.trim(),
--                                                    near = gpsSearchPoint,
--                                                    languageCode = voiceLanguage,
--                                                    onPartial = {},
--                                                )?.firstOrNull()?.position
--                                            }.getOrNull()
--                                        }
--                                        if (point == null) {
--                                            favoriteEditorBusy = false
--                                            favoriteEditorError = true
--                                        } else {
--                                            val place = NativeSavedPlace(
--                                                label = favoriteEditorLabel.trim(),
--                                                address = favoriteEditorAddress.trim(),
--                                                point = NativeMapPoint(point.latitude, point.longitude),
--                                            )
--                                            if (savedPlacesSession.upsert(savedPlacesState.revision, place, index)) {
--                                                favorites = savedPlacesSession.state.value.favorites
--                                                onFavoritesChanged(favorites)
--                                                nostrHost?.favoritesChangedLocally(favorites)
--                                                favoriteEditorVisible = false
--                                            } else {
--                                                favoriteEditorError = true
--                                            }
--                                            favoriteEditorBusy = false
--                                        }
--                                    }
--                                },
-+                                onClick = { saveFavorite(null) },
-                             ) {
-                                 androidx.compose.material3.Text(stringResource(R.string.native_settings_nwc_save))
-                             }
---- a/android/app/src/main/kotlin/app/roadstr/feature/navigation/NativeNavigationHud.kt
-+++ b/android/app/src/main/kotlin/app/roadstr/feature/navigation/NativeNavigationHud.kt
-@@ -349,7 +349,7 @@ fun NativeZtlWarningBanner(
-             Modifier
-                 .align(Alignment.BottomCenter)
-                 .navigationBarsPadding()
--                .padding(start = 16.dp, end = if (navigating) 72.dp else 16.dp, bottom = if (navigating) 236.dp else 104.dp)
-+                .padding(start = 16.dp, end = if (navigating) 72.dp else 16.dp, bottom = if (navigating) 236.dp else 164.dp)
-         } else {
-             Modifier
-                 .align(Alignment.BottomCenter)
---- a/android/app/src/main/kotlin/app/roadstr/feature/place/NativePlaceDetailsPanel.kt
-+++ b/android/app/src/main/kotlin/app/roadstr/feature/place/NativePlaceDetailsPanel.kt
-@@ -640,7 +640,10 @@ private fun connectorLabel(connector: OsmEvConnector): String {
++                    } else {
++                        OutlinedTextField(
++                            value = text,
++                            onValueChange = { text = it.take(MAX_PROMPT_CHARS) },
++                            label = { Text(stringResource(prompt.hint)) },
++                            singleLine = true,
++                            isError = prompt.invalidText != null && text.isNotEmpty() && !valid,
++                            visualTransformation = if (prompt.secret) {
++                                PasswordVisualTransformation()
++                            } else {
++                                VisualTransformation.None
++                            },
++                            keyboardOptions = KeyboardOptions(
++                                autoCorrectEnabled = false,
++                                keyboardType = when {
++                                    prompt.secret -> KeyboardType.Password
++                                    prompt.numeric -> KeyboardType.Number
++                                    else -> KeyboardType.Uri
++                                },
++                            ),
++                        )
++                    }
+                     if (prompt.invalidText != null && text.isNotEmpty() && !valid) {
+                         Text(
+                             stringResource(prompt.invalidText),
+@@ -496,6 +554,7 @@ fun NativeShellPromptDialog(
+             Button(
+                 onClick = { onConfirm(if (asksForText) text.trim() else "") },
+                 enabled = valid,
++                shape = RoundedCornerShape(if (voyager) 12.dp else 24.dp),
+             ) { Text(stringResource(prompt.confirmLabel)) }
+         },
+         dismissButton = {
+@@ -503,7 +562,12 @@ fun NativeShellPromptDialog(
+                 prompt.removeLabel?.let { label ->
+                     TextButton(onClick = { onConfirm("") }) { Text(stringResource(label)) }
+                 }
+-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.native_nostr_cancel)) }
++                TextButton(onClick = onDismiss) {
++                    Text(
++                        stringResource(R.string.native_nostr_cancel),
++                        color = if (voyager) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
++                    )
++                }
+             }
+         },
+         modifier = Modifier.padding(horizontal = 4.dp),
+@@ -520,12 +584,22 @@ private const val MAX_ZAP_SATS = 100_000_000
+ @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
  @Composable
- private fun VoyagerPlaceCard(snapshot: NativePlaceUiSnapshot, onClose: () -> Unit, onNavigate: () -> Unit, modifier: Modifier) {
-     if (snapshot.status == NativePlaceUiStatus.Hidden) return
--    val title = snapshot.article?.title ?: snapshot.details?.name ?: snapshot.address ?: snapshot.title.orEmpty()
-+    val title = snapshot.article?.title
-+        ?: snapshot.details?.name
-+        ?: snapshot.title?.takeIf { it.isNotBlank() }
-+        ?: snapshot.address.orEmpty()
-     val subtitle = snapshot.address?.takeIf { it != title }
-     Surface(modifier = modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp),
-         color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface,
+ fun NativeShellZapDialog(controller: NativeShellZapController, ui: NativeShellZapUi) {
++    val voyager = LocalNativeHostVoyagerSkin.current
+     var selected by remember(ui.event.id) { mutableStateOf<Int?>(null) }
+     var custom by remember(ui.event.id) { mutableStateOf("") }
+     val amount = selected ?: custom.toIntOrNull()?.takeIf { it in 1..MAX_ZAP_SATS } ?: 0
+     AlertDialog(
+         onDismissRequest = controller::dismiss,
+-        title = { Text("⚡ " + stringResource(R.string.native_zap_title)) },
++        containerColor = MaterialTheme.colorScheme.surface,
++        tonalElevation = if (voyager) 0.dp else 6.dp,
++        shape = RoundedCornerShape(if (voyager) 20.dp else 28.dp),
++        title = {
++            Text(
++                "⚡ " + stringResource(R.string.native_zap_title),
++                fontSize = if (voyager) 16.sp else MaterialTheme.typography.headlineSmall.fontSize,
++                fontWeight = if (voyager) FontWeight.Bold else FontWeight.Normal,
++            )
++        },
+         text = {
+             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                 Text(
+@@ -546,9 +620,14 @@ fun NativeShellZapDialog(controller: NativeShellZapController, ui: NativeShellZa
+                                 if (!on) custom = ""
+                             },
+                             enabled = !ui.sending,
++                            shape = RoundedCornerShape(if (voyager) 20.dp else 8.dp),
++                            border = BorderStroke(
++                                if (on) 2.dp else 0.5.dp,
++                                if (on) ZAP_ORANGE else MaterialTheme.colorScheme.outline,
++                            ),
+                             label = { Text("$sats ⚡") },
+                             colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+-                                selectedContainerColor = ZAP_ORANGE.copy(alpha = 0.18f),
++                                selectedContainerColor = ZAP_ORANGE.copy(alpha = 0.15f),
+                                 selectedLabelColor = ZAP_ORANGE,
+                             ),
+                         )
+@@ -560,7 +639,13 @@ fun NativeShellZapDialog(controller: NativeShellZapController, ui: NativeShellZa
+                         custom = value.filter(Char::isDigit).take(9)
+                         selected = null
+                     },
+-                    label = { Text(stringResource(R.string.native_zap_custom_amount)) },
++                    shape = RoundedCornerShape(if (voyager) 10.dp else 4.dp),
++                    placeholder = if (voyager) {
++                        { Text(stringResource(R.string.native_zap_custom_amount), fontSize = 13.sp) }
++                    } else null,
++                    label = if (voyager) null else {
++                        { Text(stringResource(R.string.native_zap_custom_amount)) }
++                    },
+                     suffix = { Text("sat") },
+                     singleLine = true,
+                     enabled = !ui.sending,
+@@ -579,7 +664,11 @@ fun NativeShellZapDialog(controller: NativeShellZapController, ui: NativeShellZa
+             Button(
+                 onClick = { controller.send(amount) },
+                 enabled = !ui.sending && amount > 0,
+-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = ZAP_ORANGE),
++                shape = RoundedCornerShape(if (voyager) 12.dp else 24.dp),
++                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
++                    containerColor = ZAP_ORANGE,
++                    contentColor = Color.White,
++                ),
+             ) {
+                 Text(
+                     if (ui.sending) {
+@@ -592,7 +681,10 @@ fun NativeShellZapDialog(controller: NativeShellZapController, ui: NativeShellZa
+         },
+         dismissButton = {
+             TextButton(onClick = controller::dismiss, enabled = !ui.sending) {
+-                Text(stringResource(R.string.native_nostr_cancel))
++                Text(
++                    stringResource(R.string.native_nostr_cancel),
++                    color = if (voyager) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
++                )
+             }
+         },
+     )
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/profile/NativeIdentityGateway.kt b/android/app/src/main/kotlin/app/roadstr/feature/profile/NativeIdentityGateway.kt
+index 9f4c421..5319139 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/profile/NativeIdentityGateway.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/profile/NativeIdentityGateway.kt
+@@ -47,5 +47,10 @@ interface NativeIdentityGateway {
+ 
+     suspend fun fetchProfileMetadata(pubkeyHex: String): NativeProfileMetadata? = null
+ 
++    fun loginNsec(encoded: String): Boolean = false
++
++    /** Opaque signing operations; never exports account key material. */
++    fun localSigner(): app.roadstr.service.nostr.NativeNostrSigner? = null
++
+     fun logout()
+ }
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/profile/NativeProfilePanel.kt b/android/app/src/main/kotlin/app/roadstr/feature/profile/NativeProfilePanel.kt
+index 50cb074..08972f8 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/profile/NativeProfilePanel.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/profile/NativeProfilePanel.kt
+@@ -57,7 +57,9 @@ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.text.font.FontFamily
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
+ import app.roadstr.R
+ import app.roadstr.service.network.PublicNetworkGuard
+ import app.roadstr.core.protocol.nostr.RoadCategoryWire
+@@ -86,8 +88,24 @@ fun NativeProfilePanel(
+     onReportSelected: (String) -> Unit,
+     onLogout: (Long) -> Unit,
+     modifier: Modifier = Modifier,
++    onNsecLogin: (Long) -> Unit = {},
+ ) {
+     if (snapshot.status == NativeProfileStatus.Hidden) return
++    if (app.roadstr.feature.home.LocalNativeHostVoyagerSkin.current && snapshot.status == NativeProfileStatus.LoggedOut) {
++        VoyagerLoggedOutProfile(snapshot.waitingAmber, { onClose(snapshot.revision) },
++            { onAmberLogin(snapshot.revision) }, { onNsecLogin(snapshot.revision) })
++        return
++    }
++    if (app.roadstr.feature.home.LocalNativeHostVoyagerSkin.current && snapshot.status == NativeProfileStatus.Ready) {
++        VoyagerReadyProfile(snapshot, { onClose(snapshot.revision) }, onCopyNpub, { onLogout(snapshot.revision) }) {
++            if (snapshot.showPublicProfile) {
++                ReportsHeading()
++                if (snapshot.reportsLoading) ReportsLoading() else if (snapshot.reports.isEmpty()) NoReports()
++                else snapshot.reports.forEach { report -> ProfileReportRow(report) { onReportSelected(report.id) } }
++            }
++        }
++        return
++    }
+     val title = stringResource(R.string.native_profile_title)
+     Surface(
+         modifier = modifier
+@@ -205,7 +223,7 @@ private fun LoggedOutProfile(
+     onBunkerLogin: () -> Unit,
+ ) {
+     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+-        ProfileAvatar(public = false)
++        NativeProfileAvatar(public = false)
+         Text(
+             text = stringResource(R.string.native_profile_not_connected),
+             modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp),
+@@ -302,7 +320,7 @@ private fun ProfileIdentity(
+         if (!snapshot.showPublicProfile) {
+             InfoCard(stringResource(R.string.native_profile_hidden_notice))
+         }
+-                ProfileAvatar(
++                NativeProfileAvatar(
+                     public = snapshot.showPublicProfile,
+                     pictureUrl = snapshot.pictureUrl,
+                 )
+@@ -394,7 +412,7 @@ private fun ProfileIdentity(
+ }
+ 
+ @Composable
+-private fun ProfileAvatar(public: Boolean, pictureUrl: String? = null) {
++fun NativeProfileAvatar(public: Boolean, pictureUrl: String? = null, size: Dp = 92.dp) {
+     val description = stringResource(R.string.native_profile_title)
+     var bitmap by remember(pictureUrl) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+     LaunchedEffect(pictureUrl) {
+@@ -406,7 +424,7 @@ private fun ProfileAvatar(public: Boolean, pictureUrl: String? = null) {
+     }
+     Surface(
+         modifier = Modifier
+-            .size(92.dp)
++            .size(size)
+             .semantics {
+                 contentDescription = description
+             },
+@@ -419,7 +437,7 @@ private fun ProfileAvatar(public: Boolean, pictureUrl: String? = null) {
+             Image(
+                 bitmap = bitmap!!,
+                 contentDescription = description,
+-                modifier = Modifier.size(92.dp),
++                modifier = Modifier.size(size),
+                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+             )
+         } else {
+@@ -539,6 +557,7 @@ private fun connectionLabel(snapshot: NativeProfileSnapshot): String = when {
+         stringResource(R.string.native_profile_connected_amber)
+     }
+ 
++    snapshot.flavor == NativeProfileIdentityFlavor.Nsec -> stringResource(R.string.voyager_profile_connectedViaNsec)
+     else -> stringResource(R.string.native_bunker_connected)
+ }
+ 
+@@ -608,6 +627,12 @@ private fun BalanceCard(sats: Long) {
+ 
+ @Composable
+ private fun ReportsHeading() {
++    if (app.roadstr.feature.home.LocalNativeHostVoyagerSkin.current) {
++        Text(stringResource(R.string.native_profile_reports), Modifier.padding(start = 4.dp, bottom = 8.dp),
++            fontSize = 11.sp, lineHeight = 15.7.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
++            color = MaterialTheme.colorScheme.onSurfaceVariant)
++        return
++    }
+     Text(
+         text = stringResource(R.string.native_profile_reports),
+         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp)
+@@ -619,6 +644,12 @@ private fun ReportsHeading() {
+ 
+ @Composable
+ private fun ReportsLoading() {
++    if (app.roadstr.feature.home.LocalNativeHostVoyagerSkin.current) {
++        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
++            CircularProgressIndicator(strokeWidth = 2.dp)
++        }
++        return
++    }
+     Row(
+         modifier = Modifier.fillMaxWidth().padding(20.dp)
+             .semantics { liveRegion = LiveRegionMode.Polite },
+@@ -633,6 +664,12 @@ private fun ReportsLoading() {
+ 
+ @Composable
+ private fun NoReports() {
++    if (app.roadstr.feature.home.LocalNativeHostVoyagerSkin.current) {
++        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().profileCard(18, MaterialTheme.colorScheme.outline).padding(16.dp), contentAlignment = Alignment.Center) {
++            Text(stringResource(R.string.native_profile_no_reports), fontSize = 13.sp, lineHeight = 18.6.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
++        }
++        return
++    }
+     InfoCard(stringResource(R.string.native_profile_no_reports))
+ }
+ 
+@@ -650,14 +687,24 @@ private fun ProfileReportRow(report: NativeProfileReportPresentation, onClick: (
+         Spacer(modifier = Modifier.width(12.dp))
+         Column(modifier = Modifier.weight(1f)) {
+             Text(categoryLabel(report.category), fontWeight = FontWeight.SemiBold)
+-            report.address?.let {
++            if (report.address != null) {
+                 Text(
+-                    it,
++                    report.address,
+                     maxLines = 2,
+                     overflow = TextOverflow.Ellipsis,
+                     style = MaterialTheme.typography.bodySmall,
+                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 )
++            } else {
++                Row(verticalAlignment = Alignment.CenterVertically) {
++                    CircularProgressIndicator(modifier = Modifier.size(10.dp), strokeWidth = 1.5.dp)
++                    Spacer(modifier = Modifier.width(6.dp))
++                    Text(
++                        stringResource(R.string.native_profile_loading),
++                        style = MaterialTheme.typography.labelSmall,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    )
++                }
+             }
+             Text(
+                 ageLabel(report.age),
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/profile/NativeProfilePresentation.kt b/android/app/src/main/kotlin/app/roadstr/feature/profile/NativeProfilePresentation.kt
+index 7a220b5..54abe88 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/profile/NativeProfilePresentation.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/profile/NativeProfilePresentation.kt
+@@ -20,7 +20,8 @@ enum class NativeProfileStatus {
+ 
+ enum class NativeProfileIdentityFlavor(val wireValue: String) {
+     Amber("amber"),
+-    Bunker("bunker");
++    Bunker("bunker"),
++    Nsec("nsec");
+ 
+     companion object {
+         fun fromWire(value: String?): NativeProfileIdentityFlavor? = entries.firstOrNull {
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/report/NativeRoadEventPanels.kt b/android/app/src/main/kotlin/app/roadstr/feature/report/NativeRoadEventPanels.kt
+index 92f52d8..3d5e93d 100644
 --- a/android/app/src/main/kotlin/app/roadstr/feature/report/NativeRoadEventPanels.kt
 +++ b/android/app/src/main/kotlin/app/roadstr/feature/report/NativeRoadEventPanels.kt
 @@ -2,6 +2,8 @@ package app.roadstr.feature.report
@@ -221,7 +530,7 @@
  import androidx.compose.ui.Alignment
  import androidx.compose.ui.Modifier
  import androidx.compose.ui.graphics.Color
-@@ -51,11 +66,15 @@ import androidx.compose.ui.text.input.KeyboardType
+@@ -51,11 +66,16 @@ import androidx.compose.ui.text.input.KeyboardType
  import androidx.compose.ui.text.style.TextAlign
  import androidx.compose.ui.text.style.TextOverflow
  import androidx.compose.ui.unit.dp
@@ -234,10 +543,11 @@
  import app.roadstr.core.ui.RoadEventCategoryIcon
  import app.roadstr.core.ui.rememberSheetDragState
 +import app.roadstr.feature.home.LocalNativeHostVoyagerSkin
- import app.roadstr.feature.profile.NativeProfileAvatar
++import app.roadstr.feature.profile.NativeProfileAvatar
  import java.util.Locale
  
-@@ -116,10 +135,25 @@ private fun PrivacyNotice(
+ /** Dormant bounded road-event detail, privacy and report-composer surfaces. */
+@@ -115,10 +135,25 @@ private fun PrivacyNotice(
      onClose: (Long) -> Unit,
      onAccept: (Long) -> Unit,
  ) {
@@ -265,7 +575,7 @@
          dismissButton = {
              TextButton(
                  onClick = { onClose(revision) },
-@@ -131,6 +165,7 @@ private fun PrivacyNotice(
+@@ -130,6 +165,7 @@ private fun PrivacyNotice(
          confirmButton = {
              Button(
                  onClick = { onAccept(revision) },
@@ -273,7 +583,7 @@
                  modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
              ) {
                  Text(stringResource(R.string.native_road_event_understand))
-@@ -139,6 +174,85 @@ private fun PrivacyNotice(
+@@ -138,6 +174,85 @@ private fun PrivacyNotice(
      )
  }
  
@@ -359,7 +669,7 @@
  @OptIn(ExperimentalLayoutApi::class)
  @Composable
  private fun RoadEventDetailPanel(
-@@ -151,114 +265,107 @@ private fun RoadEventDetailPanel(
+@@ -150,114 +265,107 @@ private fun RoadEventDetailPanel(
      onZap: (Long) -> Unit,
      modifier: Modifier,
  ) {
@@ -567,7 +877,7 @@
          }
      }
  }
-@@ -369,23 +476,33 @@ private fun PendingEditRequests(
+@@ -368,23 +476,33 @@ private fun PendingEditRequests(
  }
  
  @Composable
@@ -618,7 +928,7 @@
      }
  }
  
-@@ -394,6 +511,7 @@ private fun ReporterRow(
+@@ -393,6 +511,7 @@ private fun ReporterRow(
      revision: Long,
      detail: NativeRoadEventDetail,
      onOpenReporter: (Long) -> Unit,
@@ -626,7 +936,22 @@
  ) {
      val reporter = if (detail.reporterPublic && !detail.reporterLabel.isNullOrBlank()) {
          detail.reporterLabel
-@@ -429,28 +547,44 @@ private fun ReporterRow(
+@@ -409,9 +528,11 @@ private fun ReporterRow(
+             modifier = Modifier.padding(vertical = 6.dp),
+             verticalAlignment = Alignment.CenterVertically,
+         ) {
+-            Surface(modifier = Modifier.size(32.dp), shape = CircleShape) {
+-                Box(contentAlignment = Alignment.Center) { Text("♙") }
+-            }
++            NativeProfileAvatar(
++                public = detail.reporterPublic,
++                pictureUrl = detail.reporterPictureUrl,
++                size = 32.dp,
++            )
+             Spacer(modifier = Modifier.width(8.dp))
+             Text(reporter, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+             if (detail.reporterPublic) {
+@@ -426,28 +547,44 @@ private fun ReporterRow(
                  )
              }
              Spacer(modifier = Modifier.width(6.dp))
@@ -675,13 +1000,14 @@
              Text(stringResource(R.string.native_road_event_not_there), color = DenyRed)
          }
      }
-@@ -468,106 +602,142 @@ private fun RoadEventComposer(
+@@ -465,113 +602,149 @@ private fun RoadEventComposer(
      onSubmit: (Long) -> Unit,
      modifier: Modifier,
  ) {
 +    val voyager = LocalNativeHostVoyagerSkin.current
      val title = stringResource(R.string.native_road_event_report_title)
 -    val drag = rememberSheetDragState { onClose(revision) }
+     val invalidSpeed = NativeRoadEventPresenter.hasInvalidSpeed(draft)
 -    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
 -        Surface(
 +    val selectedAccent = draft.category?.let { Color(NativeRoadEventPresenter.markerKind(it).accentArgb) }
@@ -709,7 +1035,7 @@
 +                .padding(start = 20.dp, end = 20.dp, bottom = if (voyager) 20.dp else 0.dp),
          ) {
 -            Column(modifier = Modifier.navigationBarsPadding()) {
--                SheetGrabHandle(drag.handle)
+-                if (!draft.submitting) SheetGrabHandle(drag.handle)
 -                Column(
 -                    modifier = Modifier
 -                        .weight(1f, fill = false)
@@ -741,6 +1067,12 @@
 -                            singleLine = true,
 -                            label = { Text(stringResource(R.string.native_road_event_report_speed)) },
 -                            suffix = { Text(draft.speedUnit) },
+-                            isError = invalidSpeed,
+-                            supportingText = if (invalidSpeed) {
+-                                { Text(stringResource(R.string.native_road_event_invalid_speed)) }
+-                            } else {
+-                                null
+-                            },
 -                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
 -                        )
 -                    }
@@ -760,7 +1092,7 @@
 -                    Spacer(modifier = Modifier.height(10.dp))
 -                    Button(
 -                        onClick = { onSubmit(revision) },
--                        enabled = draft.category != null && !draft.submitting,
+-                        enabled = draft.category != null && !draft.submitting && !invalidSpeed,
 -                        modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
 -                    ) {
 -                        if (draft.submitting) {
@@ -831,6 +1163,12 @@
 +                        { Text(stringResource(R.string.native_road_event_report_speed)) }
 +                    },
 +                    suffix = { Text(draft.speedUnit) },
++                    isError = invalidSpeed,
++                    supportingText = if (invalidSpeed) {
++                        { Text(stringResource(R.string.native_road_event_invalid_speed)) }
++                    } else {
++                        null
++                    },
 +                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
 +                )
 +            }
@@ -860,7 +1198,7 @@
 +            Spacer(modifier = Modifier.height(10.dp))
 +            Button(
 +                onClick = { onSubmit(revision) },
-+                enabled = draft.category != null && !draft.submitting,
++                enabled = draft.category != null && !draft.submitting && !invalidSpeed,
 +                shape = RoundedCornerShape(if (voyager) 12.dp else 24.dp),
 +                colors = if (voyager) {
 +                    ButtonDefaults.buttonColors(
@@ -913,7 +1251,7 @@
              }
          }
      }
-@@ -580,7 +750,38 @@ private fun CategoryGrid(
+@@ -584,7 +757,38 @@ private fun CategoryGrid(
      selectedCategory: RoadCategoryWire?,
      submitting: Boolean,
      onSelectCategory: (Long, RoadCategoryWire) -> Unit,
@@ -952,7 +1290,7 @@
      FlowRow(
          modifier = Modifier.fillMaxWidth(),
          horizontalArrangement = Arrangement.spacedBy(8.dp),
-@@ -588,44 +789,73 @@ private fun CategoryGrid(
+@@ -592,44 +796,73 @@ private fun CategoryGrid(
          maxItemsInEachRow = 5,
      ) {
          RoadCategoryWire.reportable.forEach { category ->
@@ -1064,367 +1402,215 @@
          }
      }
  }
---- a/android/app/src/main/kotlin/app/roadstr/feature/saved/NativeParkingPanel.kt
-+++ b/android/app/src/main/kotlin/app/roadstr/feature/saved/NativeParkingPanel.kt
-@@ -1,27 +1,44 @@
- package app.roadstr.feature.saved
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/report/NativeRoadEventPresentation.kt b/android/app/src/main/kotlin/app/roadstr/feature/report/NativeRoadEventPresentation.kt
+index 6d0c7a5..d62d796 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/report/NativeRoadEventPresentation.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/report/NativeRoadEventPresentation.kt
+@@ -4,6 +4,7 @@ import app.roadstr.core.format.UnitFormatter
+ import app.roadstr.core.protocol.nostr.NostrNip19
+ import app.roadstr.core.protocol.nostr.RoadCategoryWire
+ import app.roadstr.feature.map.NativeMapPointOverlayKind
++import java.net.URI
+ import java.util.Collections
+ import kotlin.math.max
+ import kotlin.math.roundToInt
+@@ -68,6 +69,7 @@ data class NativeRoadEventInput(
+     val viewerPubkey: String? = null,
+     val reporterPublic: Boolean = false,
+     val reporterLabel: String? = null,
++    val reporterPictureUrl: String? = null,
+     val editRequests: List<NativeRoadEventEditRequestInput> = emptyList(),
+     /** Interoperable reports: when the marker stops being shown. Replaces the category lifetime. */
+     val lifetimeEndsAtSeconds: Long? = null,
+@@ -95,6 +97,7 @@ data class NativeRoadEventDetail(
+     val owner: Boolean,
+     val reporterPublic: Boolean,
+     val reporterLabel: String?,
++    val reporterPictureUrl: String?,
+     val editRequests: List<NativeRoadEventEditRequestPresentation>,
+ )
  
- import androidx.compose.foundation.BorderStroke
-+import androidx.compose.foundation.clickable
-+import androidx.compose.foundation.interaction.MutableInteractionSource
- import androidx.compose.foundation.layout.Arrangement
- import androidx.compose.foundation.layout.Box
- import androidx.compose.foundation.layout.Column
-+import androidx.compose.foundation.layout.PaddingValues
- import androidx.compose.foundation.layout.Row
- import androidx.compose.foundation.layout.Spacer
-+import androidx.compose.foundation.layout.fillMaxSize
- import androidx.compose.foundation.layout.fillMaxWidth
- import androidx.compose.foundation.layout.height
-+import androidx.compose.foundation.layout.imePadding
- import androidx.compose.foundation.layout.navigationBarsPadding
- import androidx.compose.foundation.layout.padding
- import androidx.compose.foundation.layout.size
- import androidx.compose.foundation.layout.sizeIn
- import androidx.compose.foundation.layout.width
-+import androidx.compose.foundation.layout.widthIn
-+import androidx.compose.ui.text.style.TextOverflow
- import androidx.compose.foundation.shape.CircleShape
- import androidx.compose.foundation.shape.RoundedCornerShape
-+import androidx.compose.material.icons.Icons
-+import androidx.compose.material.icons.outlined.DeleteOutline
-+import androidx.compose.material.icons.rounded.Directions
-+import androidx.compose.material.icons.rounded.Explore
-+import androidx.compose.material.icons.rounded.Info
-+import androidx.compose.material.icons.rounded.LocalParking
-+import androidx.compose.material.icons.rounded.WarningAmber
- import androidx.compose.material3.Button
-+import androidx.compose.material3.ButtonDefaults
-+import androidx.compose.material3.Icon
- import androidx.compose.material3.MaterialTheme
- import androidx.compose.material3.OutlinedButton
- import androidx.compose.material3.Surface
- import androidx.compose.material3.Text
- import androidx.compose.material3.TextButton
- import androidx.compose.runtime.Composable
-+import androidx.compose.runtime.remember
- import androidx.compose.ui.Alignment
- import androidx.compose.ui.Modifier
- import androidx.compose.ui.graphics.Color
-@@ -31,13 +48,19 @@ import androidx.compose.ui.semantics.paneTitle
- import androidx.compose.ui.semantics.semantics
- import androidx.compose.ui.text.font.FontWeight
- import androidx.compose.ui.unit.dp
-+import androidx.compose.ui.unit.sp
-+import androidx.compose.ui.window.Dialog
-+import androidx.compose.ui.window.DialogProperties
- import app.roadstr.R
- import app.roadstr.core.ui.SheetGrabHandle
- import app.roadstr.core.ui.rememberSheetDragState
-+import app.roadstr.feature.home.LocalNativeHostVoyagerSkin
- import app.roadstr.feature.map.NativeMapPoint
- import java.util.Locale
+@@ -144,6 +147,7 @@ object NativeRoadEventPresenter {
+     const val MAX_EDIT_REQUESTS = 100
+     const val MAX_SPEED_INPUT = 3
+     const val MAX_PROFILE_LABEL = 200
++    const val MAX_PROFILE_PICTURE_URL_CHARS = 2_048
+     const val MAX_COUNTER = 1_000_000_000
+     private const val MAX_FUTURE_SKEW_SECONDS = 300L
+     private val HEX_64 = Regex("^[0-9a-f]{64}$")
+@@ -208,10 +212,24 @@ object NativeRoadEventPresenter {
+             owner = owner,
+             reporterPublic = input.reporterPublic,
+             reporterLabel = profileLabel,
++            reporterPictureUrl = safePictureUrl(input.reporterPictureUrl).takeIf { input.reporterPublic },
+             editRequests = immutable(requests),
+         )
+     }
  
--private val ParkingBlue = Color(0xFF42A5F5)
-+private val ParkingBlue = Color(0xFF2196F3)
-+private val DangerRed = Color(0xFFEF4444)
-+private val WarningAmber = Color(0xFFF59E0B)
++    private fun safePictureUrl(value: String?): String? {
++        val normalized = clean(value, MAX_PROFILE_PICTURE_URL_CHARS) ?: return null
++        return try {
++            URI(normalized).takeIf { uri ->
++                uri.scheme.equals("https", ignoreCase = true) &&
++                    !uri.host.isNullOrBlank() &&
++                    uri.userInfo == null
++            }?.toASCIIString()
++        } catch (_: Exception) {
++            null
++        }
++    }
++
+     fun newDraft(
+         latitude: Double,
+         longitude: Double,
+diff --git a/android/app/src/test/kotlin/app/roadstr/feature/profile/NativeProfilePresentationTest.kt b/android/app/src/test/kotlin/app/roadstr/feature/profile/NativeProfilePresentationTest.kt
+index 0e17b85..4584c30 100644
+--- a/android/app/src/test/kotlin/app/roadstr/feature/profile/NativeProfilePresentationTest.kt
++++ b/android/app/src/test/kotlin/app/roadstr/feature/profile/NativeProfilePresentationTest.kt
+@@ -12,11 +12,11 @@ import org.junit.Test
+ 
+ class NativeProfilePresentationTest {
+     @Test
+-    fun `identity flavors accept only the two persisted wire values`() {
++    fun `identity flavors recognize the Voyager host local login`() {
+         assertEquals(NativeProfileIdentityFlavor.Amber, NativeProfileIdentityFlavor.fromWire(" AMBER "))
+         assertEquals(NativeProfileIdentityFlavor.Bunker, NativeProfileIdentityFlavor.fromWire("bunker"))
+-        // A private-key login is no longer a way to be logged in.
+-        assertNull(NativeProfileIdentityFlavor.fromWire("nsec"))
++        // Standalone gateway still rejects this unless its host explicitly enables it.
++        assertEquals(NativeProfileIdentityFlavor.Nsec, NativeProfileIdentityFlavor.fromWire("nsec"))
+         assertNull(NativeProfileIdentityFlavor.fromWire("extension"))
+         assertNull(NativeProfileIdentityFlavor.fromWire(null))
+     }
+diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestAmberSigner.kt b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestAmberSigner.kt
+index 83101f8..57d80a0 100644
+--- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestAmberSigner.kt
++++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestAmberSigner.kt
+@@ -215,6 +215,7 @@ internal class NativeRoadTestSigner(
+     private fun active(): NativeNostrSigner? = when (identity.state.value.flavor) {
+         NativeProfileIdentityFlavor.Amber -> external
+         NativeProfileIdentityFlavor.Bunker -> bunkerSigner()
++        NativeProfileIdentityFlavor.Nsec -> identity.localSigner()
+         null -> null
+     }
+ 
+diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestIdentityGateway.kt b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestIdentityGateway.kt
+index f7f87ea..d43defc 100644
+--- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestIdentityGateway.kt
++++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestIdentityGateway.kt
+@@ -35,14 +35,15 @@ class NativeBunkerSession(
+ )
  
  /**
-  * The parking sheet, as on the Flutter map: only the parking spot. With one
-@@ -54,10 +77,13 @@ fun NativeParkingPanel(
-     onClose: () -> Unit,
-     modifier: Modifier = Modifier,
- ) {
--    val title = stringResource(R.string.native_saved_parking_title)
--    SheetSurface(modifier = modifier.semantics { paneTitle = title }, onDismiss = onClose) {
-+    val voyager = LocalNativeHostVoyagerSkin.current
-+    val title = stringResource(
-+        if (voyager && parking == null) R.string.native_parking_save_here else R.string.native_saved_parking_title,
-+    )
-+    SheetSurface(modifier = modifier.semantics { paneTitle = title }, onDismiss = onClose, modal = voyager) {
-         Row(verticalAlignment = Alignment.CenterVertically) {
--            ParkingBadge()
-+            ParkingBadge(roundedSquare = voyager)
-             Spacer(modifier = Modifier.width(12.dp))
-             Column(modifier = Modifier.weight(1f)) {
-                 Text(
-@@ -66,7 +92,7 @@ fun NativeParkingPanel(
-                     fontWeight = FontWeight.SemiBold,
-                     modifier = Modifier.semantics { heading() },
-                 )
--                if (parking != null) {
-+                if (parking != null && !voyager) {
-                     Text(
-                         text = coordinates(parking.point),
-                         style = MaterialTheme.typography.bodySmall,
-@@ -74,25 +100,40 @@ fun NativeParkingPanel(
-                     )
-                 }
-             }
--            TextButton(onClick = onClose, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
--                Text(stringResource(R.string.native_saved_close))
-+            if (!voyager) {
-+                TextButton(onClick = onClose, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-+                    Text(stringResource(R.string.native_saved_close))
-+                }
-             }
-         }
--        Spacer(modifier = Modifier.height(14.dp))
-+        Spacer(modifier = Modifier.height(16.dp))
-         if (parking != null) {
-             Button(
-                 onClick = onNavigate,
-                 modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
-                 shape = RoundedCornerShape(12.dp),
--            ) { Text(stringResource(R.string.native_saved_parking_navigate)) }
-+            ) {
-+                if (voyager) {
-+                    Icon(Icons.Rounded.Directions, contentDescription = null, modifier = Modifier.size(18.dp))
-+                    Spacer(modifier = Modifier.width(8.dp))
-+                }
-+                Text(stringResource(R.string.native_saved_parking_navigate))
-+            }
-             Spacer(modifier = Modifier.height(10.dp))
-             OutlinedButton(
-                 onClick = onRemove,
-                 modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
-                 shape = RoundedCornerShape(12.dp),
--                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
-+                border = BorderStroke(1.dp, (if (voyager) DangerRed else MaterialTheme.colorScheme.error).copy(alpha = 0.55f)),
-             ) {
--                Text(stringResource(R.string.native_saved_parking_remove), color = MaterialTheme.colorScheme.error)
-+                if (voyager) {
-+                    Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = DangerRed, modifier = Modifier.size(18.dp))
-+                    Spacer(modifier = Modifier.width(8.dp))
-+                }
-+                Text(
-+                    stringResource(R.string.native_saved_parking_remove),
-+                    color = if (voyager) DangerRed else MaterialTheme.colorScheme.error,
-+                )
-             }
-         } else {
-             Button(
-@@ -100,7 +141,18 @@ fun NativeParkingPanel(
-                 enabled = canSaveHere,
-                 modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
-                 shape = RoundedCornerShape(12.dp),
--            ) { Text(stringResource(R.string.native_parking_save_here)) }
-+                colors = if (voyager) {
-+                    ButtonDefaults.buttonColors(containerColor = ParkingBlue, contentColor = Color.White)
-+                } else {
-+                    ButtonDefaults.buttonColors()
-+                },
-+            ) {
-+                if (voyager) {
-+                    Icon(Icons.Rounded.LocalParking, contentDescription = null, modifier = Modifier.size(18.dp))
-+                    Spacer(modifier = Modifier.width(8.dp))
-+                }
-+                Text(stringResource(R.string.native_parking_save_here))
-+            }
-         }
-     }
- }
-@@ -121,49 +173,146 @@ fun NativeMapContextMenu(
-     onClose: () -> Unit,
-     modifier: Modifier = Modifier,
- ) {
-+    val voyager = LocalNativeHostVoyagerSkin.current
-     val title = stringResource(R.string.native_map_whats_here)
--    SheetSurface(modifier = modifier.semantics { paneTitle = title }, onDismiss = onClose) {
--        Row(verticalAlignment = Alignment.CenterVertically) {
--            Text(
--                text = coordinates(point),
--                style = MaterialTheme.typography.bodySmall,
--                color = MaterialTheme.colorScheme.onSurfaceVariant,
--                modifier = Modifier.weight(1f).semantics { heading() },
--            )
--            TextButton(onClick = onClose, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
--                Text(stringResource(R.string.native_saved_close))
-+    SheetSurface(modifier = modifier.semantics { paneTitle = title }, onDismiss = onClose, modal = voyager) {
-+        if (voyager) {
-+            OutlinedButton(
-+                onClick = onReportEvent,
-+                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
-+                shape = RoundedCornerShape(12.dp),
-+                border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.6f)),
-+            ) {
-+                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(18.dp))
-+                Spacer(modifier = Modifier.width(8.dp))
-+                Text(stringResource(R.string.native_road_event_report_title), color = WarningAmber, fontWeight = FontWeight.SemiBold)
-             }
-+            Spacer(modifier = Modifier.height(10.dp))
-+            Button(
-+                onClick = onSaveParking,
-+                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
-+                shape = RoundedCornerShape(12.dp),
-+            ) {
-+                Icon(Icons.Rounded.LocalParking, contentDescription = null, modifier = Modifier.size(18.dp))
-+                Spacer(modifier = Modifier.width(8.dp))
-+                Text(stringResource(R.string.native_parking_save_here))
-+            }
-+            Spacer(modifier = Modifier.height(10.dp))
-+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-+                OutlinedButton(
-+                    onClick = onExplore,
-+                    modifier = Modifier.weight(1f).sizeIn(minHeight = 44.dp),
-+                    shape = RoundedCornerShape(12.dp),
-+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
-+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-+                ) {
-+                    Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(16.dp))
-+                    Spacer(modifier = Modifier.width(6.dp))
-+                    Text(stringResource(R.string.native_explore_area), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
-+                }
-+                OutlinedButton(
-+                    onClick = onWhatsHere,
-+                    modifier = Modifier.weight(1f).sizeIn(minHeight = 44.dp),
-+                    shape = RoundedCornerShape(12.dp),
-+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
-+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-+                ) {
-+                    Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(16.dp))
-+                    Spacer(modifier = Modifier.width(6.dp))
-+                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
-+                }
-+            }
-+        } else {
-+            Row(verticalAlignment = Alignment.CenterVertically) {
-+                Text(
-+                    text = coordinates(point),
-+                    style = MaterialTheme.typography.bodySmall,
-+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-+                    modifier = Modifier.weight(1f).semantics { heading() },
-+                )
-+                TextButton(onClick = onClose, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-+                    Text(stringResource(R.string.native_saved_close))
-+                }
-+            }
-+            Spacer(modifier = Modifier.height(6.dp))
-+            Button(
-+                onClick = onSaveParking,
-+                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
-+                shape = RoundedCornerShape(12.dp),
-+            ) { Text(stringResource(R.string.native_parking_save_here)) }
-+            Spacer(modifier = Modifier.height(10.dp))
-+            OutlinedButton(
-+                onClick = onReportEvent,
-+                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
-+                shape = RoundedCornerShape(12.dp),
-+            ) { Text(stringResource(R.string.native_road_event_report_title)) }
-+            Spacer(modifier = Modifier.height(10.dp))
-+            OutlinedButton(
-+                onClick = onExplore,
-+                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
-+                shape = RoundedCornerShape(12.dp),
-+            ) { Text(stringResource(R.string.native_explore_area)) }
-+            Spacer(modifier = Modifier.height(10.dp))
-+            OutlinedButton(
-+                onClick = onWhatsHere,
-+                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
-+                shape = RoundedCornerShape(12.dp),
-+            ) { Text(title) }
-         }
--        Spacer(modifier = Modifier.height(6.dp))
--        Button(
--            onClick = onSaveParking,
--            modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
--            shape = RoundedCornerShape(12.dp),
--        ) { Text(stringResource(R.string.native_parking_save_here)) }
--        Spacer(modifier = Modifier.height(10.dp))
--        OutlinedButton(
--            onClick = onReportEvent,
--            modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
--            shape = RoundedCornerShape(12.dp),
--        ) { Text(stringResource(R.string.native_road_event_report_title)) }
--        Spacer(modifier = Modifier.height(10.dp))
--        OutlinedButton(
--            onClick = onExplore,
--            modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
--            shape = RoundedCornerShape(12.dp),
--        ) { Text(stringResource(R.string.native_explore_area)) }
--        Spacer(modifier = Modifier.height(10.dp))
--        OutlinedButton(
--            onClick = onWhatsHere,
--            modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
--            shape = RoundedCornerShape(12.dp),
--        ) { Text(title) }
-     }
- }
+- * Who is logged in: through the Amber signer app or through a remote signer (a "bunker"). The account's
+- * private key never reaches this phone; the only key kept is the one that identifies this app to a bunker,
+- * encrypted at rest. A private-key login of an earlier build is dropped on the first start.
++ * Identity persistence for Amber and Bunker. The Voyager host can explicitly enable local NIP-19
++ * identities, stored with randomized AES-256-GCM in Android Keystore. Callers receive only signing
++ * operations. Standalone Roadstr continues to reject local account keys.
+  */
+ class NativeRoadTestIdentityGateway(
+     context: Context,
+     names: NativeLiveStoreNames = NativeLiveStoreNames(),
+     private val connector: NativeRelayConnector = OkHttpRelayConnector(),
++    private val allowLocalIdentity: Boolean = false,
+ ) : NativeIdentityGateway {
+     private val keyAlias = names.identityAlias
+     private val preferences = context.getSharedPreferences(names.prefs("identity"), Context.MODE_PRIVATE)
+@@ -132,7 +133,7 @@ class NativeRoadTestIdentityGateway(
+                 .putString(BUNKER_CLIENT_KEY, encrypt(clientKey))
+                 .putString(BUNKER_REMOTE, remotePubkeyHex)
+                 .putString(BUNKER_RELAYS, relays.joinToString("\n"))
+-                .remove(PRIVATE_KEY)
++                .remove(PRIVATE_KEY).remove(LOCAL_ACCOUNT_KEY)
+                 .commit()) { "Unable to persist the identity" }
+         }.isSuccess
+         if (!saved) return NativeBunkerLoginResult.NoAnswer
+@@ -168,10 +169,11 @@ class NativeRoadTestIdentityGateway(
+      */
+     private fun dropPrivateKeyLogin() {
+         val legacy = preferences.contains(PRIVATE_KEY) ||
+-            preferences.getString(FLAVOR, null) == LEGACY_NSEC_FLAVOR
++            (preferences.getString(FLAVOR, null) == LEGACY_NSEC_FLAVOR &&
++                (!allowLocalIdentity || !preferences.contains(LOCAL_ACCOUNT_KEY)))
+         if (!legacy) return
+         preferences.edit()
+-            .remove(PUBLIC_KEY).remove(FLAVOR).remove(PRIVATE_KEY)
++            .remove(PUBLIC_KEY).remove(FLAVOR).remove(PRIVATE_KEY).remove(LOCAL_ACCOUNT_KEY)
+             .remove(PROFILE_PUBKEY).remove(PROFILE_NAME).remove(PROFILE_DISPLAY_NAME).remove(PROFILE_PICTURE)
+             .putBoolean(LOGIN_NOTICE, true)
+             .commit()
+@@ -187,6 +189,38 @@ class NativeRoadTestIdentityGateway(
+     fun noteLoginReset(): Boolean =
+         preferences.edit().putBoolean(LOGIN_NOTICE, true).commit()
  
- @Composable
--private fun SheetSurface(modifier: Modifier, onDismiss: () -> Unit, content: @Composable () -> Unit) {
-+private fun SheetSurface(modifier: Modifier, onDismiss: () -> Unit, modal: Boolean = false, content: @Composable () -> Unit) {
-     val drag = rememberSheetDragState(onDismiss)
-+    if (modal) {
-+        Dialog(
-+            onDismissRequest = onDismiss,
-+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-+        ) {
-+            Box(
-+                modifier = Modifier
-+                    .fillMaxSize()
-+                    .clickable(
-+                        interactionSource = remember { MutableInteractionSource() },
-+                        indication = null,
-+                        onClick = onDismiss,
-+                    )
-+                    .imePadding(),
-+                contentAlignment = Alignment.BottomCenter,
-+            ) {
-+                Surface(
-+                    modifier = Modifier
-+                        .widthIn(max = 640.dp)
-+                        .fillMaxWidth()
-+                        .padding(horizontal = 12.dp)
-+                        .navigationBarsPadding()
-+                        .padding(bottom = 12.dp)
-+                        .clickable(
-+                            interactionSource = remember { MutableInteractionSource() },
-+                            indication = null,
-+                            onClick = {},
-+                        )
-+                        .then(drag.sheet),
-+                    color = MaterialTheme.colorScheme.surface,
-+                    contentColor = MaterialTheme.colorScheme.onSurface,
-+                    shape = RoundedCornerShape(20.dp),
-+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline),
-+                    tonalElevation = 0.dp,
-+                    shadowElevation = 8.dp,
-+                ) {
-+                    Column {
-+                        SheetGrabHandle(drag.handle)
-+                        Column(
-+                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
-+                            verticalArrangement = Arrangement.Top,
-+                        ) { content() }
-+                    }
-+                }
-+            }
-+        }
-+        return
++    override fun loginNsec(encoded: String): Boolean = saveLocalIdentity(encoded)
++
++    /** Migration goes through the same validated, encrypted store as an interactive login. */
++    fun importNsecIdentity(encoded: String, expectedPublic: String, name: String?, picture: String?): Boolean =
++        saveLocalIdentity(encoded, expectedPublic, name, picture)
++
++    private fun saveLocalIdentity(encoded: String, expectedPublic: String? = null, name: String? = null, picture: String? = null): Boolean {
++        if (!allowLocalIdentity) return false
++        return runCatching {
++            val secret = NostrNip19.decodePrivateKey(encoded.trim())
++            val publicHex = NostrSchnorr.publicKey(secret)
++            require(expectedPublic == null || expectedPublic == publicHex)
++            val editor = preferences.edit().putString(PUBLIC_KEY, publicHex)
++                .putString(FLAVOR, NativeProfileIdentityFlavor.Nsec.wireValue)
++                .putString(LOCAL_ACCOUNT_KEY, encrypt(secret))
++                .remove(PRIVATE_KEY).remove(BUNKER_CLIENT_KEY).remove(BUNKER_REMOTE).remove(BUNKER_RELAYS)
++                .remove(PROFILE_PUBKEY).remove(PROFILE_NAME).remove(PROFILE_DISPLAY_NAME).remove(PROFILE_PICTURE)
++            if (name != null || picture != null) editor.putString(PROFILE_PUBKEY, publicHex)
++                .putString(PROFILE_NAME, name).putString(PROFILE_PICTURE, picture)
++            check(editor.commit())
++            _state.value = NativeIdentitySnapshot(publicHex, NativeProfileIdentityFlavor.Nsec)
++        }.isSuccess
 +    }
-     Surface(
-         modifier = modifier.fillMaxWidth().then(drag.sheet),
-         color = MaterialTheme.colorScheme.surface,
-@@ -186,12 +335,17 @@ private fun SheetSurface(modifier: Modifier, onDismiss: () -> Unit, content: @Co
- }
- 
- @Composable
--private fun ParkingBadge() {
-+private fun ParkingBadge(roundedSquare: Boolean = false) {
-+    val size = if (roundedSquare) 44.dp else 40.dp
-     Box(
--        modifier = Modifier.size(40.dp),
-+        modifier = Modifier.size(size),
-         contentAlignment = Alignment.Center,
-     ) {
--        Surface(shape = CircleShape, color = ParkingBlue.copy(alpha = 0.15f), modifier = Modifier.size(40.dp)) {
-+        Surface(
-+            shape = if (roundedSquare) RoundedCornerShape(12.dp) else CircleShape,
-+            color = ParkingBlue.copy(alpha = if (roundedSquare) 0.12f else 0.15f),
-+            modifier = Modifier.size(size),
-+        ) {
-             Box(contentAlignment = Alignment.Center) {
-                 Text("P", color = ParkingBlue, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
-             }
++
++    override fun localSigner(): app.roadstr.service.nostr.NativeNostrSigner? {
++        if (!allowLocalIdentity || _state.value.flavor != NativeProfileIdentityFlavor.Nsec) return null
++        return app.roadstr.feature.profile.NativeLocalKeySigner(
++            publicKey = { _state.value.takeIf { it.flavor == NativeProfileIdentityFlavor.Nsec }?.pubkeyHex },
++            readKey = { preferences.getString(LOCAL_ACCOUNT_KEY, null)?.let(::decrypt) },
++        )
++    }
++
+     override fun loginAmberPublicKey(encodedOrHex: String): Boolean = runCatching {
+         val candidate = encodedOrHex.trim()
+         val publicHex = if (candidate.startsWith("npub1")) {
+@@ -198,7 +232,7 @@ class NativeRoadTestIdentityGateway(
+         check(preferences.edit()
+             .putString(PUBLIC_KEY, publicHex)
+             .putString(FLAVOR, NativeProfileIdentityFlavor.Amber.wireValue)
+-            .remove(PRIVATE_KEY).remove(BUNKER_CLIENT_KEY).remove(BUNKER_REMOTE).remove(BUNKER_RELAYS)
++            .remove(PRIVATE_KEY).remove(LOCAL_ACCOUNT_KEY).remove(BUNKER_CLIENT_KEY).remove(BUNKER_REMOTE).remove(BUNKER_RELAYS)
+             .commit()) { "Unable to persist the identity" }
+         _state.value = NativeIdentitySnapshot(publicHex, NativeProfileIdentityFlavor.Amber)
+     }.isSuccess
+@@ -218,7 +252,7 @@ class NativeRoadTestIdentityGateway(
+         val edit = preferences.edit()
+             .putString(PUBLIC_KEY, publicKeyHex)
+             .putString(FLAVOR, flavor.wireValue)
+-            .remove(PRIVATE_KEY)
++            .remove(PRIVATE_KEY).remove(LOCAL_ACCOUNT_KEY)
+         if (name != null || pictureUrl != null) {
+             edit.putString(PROFILE_PUBKEY, publicKeyHex)
+                 .putString(PROFILE_NAME, name)
+@@ -258,7 +292,7 @@ class NativeRoadTestIdentityGateway(
+         val cleared = preferences.edit()
+             .remove(PUBLIC_KEY)
+             .remove(FLAVOR)
+-            .remove(PRIVATE_KEY)
++            .remove(PRIVATE_KEY).remove(LOCAL_ACCOUNT_KEY)
+             .remove(BUNKER_CLIENT_KEY).remove(BUNKER_REMOTE).remove(BUNKER_RELAYS)
+             .remove(PROFILE_PUBKEY)
+             .remove(PROFILE_NAME)
+@@ -309,6 +343,7 @@ class NativeRoadTestIdentityGateway(
+     private companion object {
+         const val PUBLIC_KEY = "pubkey_hex"
+         const val FLAVOR = "flavor"
++        const val LOCAL_ACCOUNT_KEY = "voyager_account_key_gcm_v1"
+         const val PRIVATE_KEY = "private_key_gcm"
+         const val BUNKER_CLIENT_KEY = "bunker_client_key_gcm"
+         const val BUNKER_REMOTE = "bunker_remote_pubkey"

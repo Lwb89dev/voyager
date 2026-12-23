@@ -1,0 +1,1236 @@
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
+index e6f6bd8..6cdf1ff 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
+@@ -22,7 +22,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.BoxScope
+ import androidx.compose.foundation.layout.WindowInsets
++import androidx.compose.foundation.layout.WindowInsetsSides
++import androidx.compose.foundation.layout.displayCutout
++import androidx.compose.foundation.layout.only
++import androidx.compose.foundation.layout.windowInsetsPadding
+ import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.navigationBars
+ import androidx.compose.foundation.layout.navigationBarsPadding
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.statusBars
+@@ -73,7 +78,6 @@ import app.roadstr.core.geo.GeoPoint
+ import app.roadstr.core.network.SearchResponsePoint
+ import app.roadstr.feature.saved.NativeSavedPlacesStatus
+ import app.roadstr.feature.settings.NativeSettingsBooleanKey
+-import app.roadstr.core.protocol.nostr.NostrNip19
+ import app.roadstr.service.hazards.NativeOsmHazard
+ import app.roadstr.service.hazards.NativeOsmHazardKind
+ import app.roadstr.service.hazards.NativeOsmHazardService
+@@ -285,8 +289,15 @@ private fun effectiveThemeId(
+     selected: RoadstrThemeId,
+     autoDarkEnabled: Boolean,
+     systemDark: Boolean,
++    voyagerSolarAutoDark: Boolean = false,
+ ): RoadstrThemeId {
+-    val dark = if (autoDarkEnabled) systemDark else selected.dark
++    val dark = if (voyagerSolarAutoDark) {
++        selected.dark || (autoDarkEnabled && systemDark)
++    } else if (autoDarkEnabled) {
++        systemDark
++    } else {
++        selected.dark
++    }
+     val bitcoin = selected == RoadstrThemeId.LightBitcoin || selected == RoadstrThemeId.DarkBitcoin
+     return when {
+         bitcoin && dark -> RoadstrThemeId.DarkBitcoin
+@@ -296,6 +307,19 @@ private fun effectiveThemeId(
+     }
+ }
+ 
++private fun isSolarNight(latitude: Double, longitude: Double): Boolean {
++    val now = java.time.Instant.now()
++    val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
++    val times = app.roadstr.core.time.SunCalc.sunTimes(latitude, longitude, today)
++    val rise = times.rise
++    val set = times.set
++    if (rise == null || set == null) {
++        val doy = today.dayOfYear
++        return if (latitude > 0) doy > 355 || doy < 80 else doy in 81..354
++    }
++    return now.isBefore(rise) || now.isAfter(set)
++}
++
+ private fun cursorStyle(value: NativeSettingsCursorStyle): NativeMapCursorStyle = when (value) {
+     NativeSettingsCursorStyle.Arrow -> NativeMapCursorStyle.Arrow
+     NativeSettingsCursorStyle.Formula1 -> NativeMapCursorStyle.Formula1
+@@ -416,7 +440,9 @@ fun NativeRoadstrShell(
+      */
+     onHostChromeObscured: (Boolean) -> Unit = {},
+ ) {
+-    val settingsSession = remember(initialSettings) { NativeSettingsSession(initialSettings) }
++    val voyagerHostSkin = LocalNativeHostVoyagerSkin.current
++    val settingsSession = remember { NativeSettingsSession(initialSettings) }
++    LaunchedEffect(initialSettings) { settingsSession.adoptExternal(initialSettings) }
+     val settingsState by settingsSession.state.collectAsState()
+     val performanceProfile = settingsState.values.performanceProfile
+     val performanceDiagnostics = remember { NativePerformanceDiagnostics() }
+@@ -425,10 +451,23 @@ fun NativeRoadstrShell(
+             onSettingsChanged(settingsState.values)
+         }
+     }
++    var solarNight by remember { mutableStateOf(false) }
++    val solarPoint = gpsSnapshot.fix?.point
++    LaunchedEffect(voyagerHostSkin, settingsState.values.autoDarkEnabled, solarPoint?.latitude, solarPoint?.longitude) {
++        if (!voyagerHostSkin || !settingsState.values.autoDarkEnabled || solarPoint == null) {
++            solarNight = false
++            return@LaunchedEffect
++        }
++        while (true) {
++            solarNight = isSolarNight(solarPoint.latitude, solarPoint.longitude)
++            kotlinx.coroutines.delay(60_000L)
++        }
++    }
+     val themeId = effectiveThemeId(
+         selected = settingsState.values.themeId,
+         autoDarkEnabled = settingsState.values.autoDarkEnabled,
+-        systemDark = isSystemInDarkTheme(),
++        systemDark = if (voyagerHostSkin) solarNight else isSystemInDarkTheme(),
++        voyagerSolarAutoDark = voyagerHostSkin,
+     )
+     val baseContext = LocalContext.current
+     // Kept before the language override below: createConfigurationContext returns a plain
+@@ -463,15 +502,19 @@ fun NativeRoadstrShell(
+         // the framing follows the measured panel instead of a fixed guess:
+         // the route is centred in the map that is actually visible.
+         var routePanelHeightPixels by remember { mutableIntStateOf(0) }
++        val voyagerFit = LocalNativeHostVoyagerSkin.current
++        val hostControlInset = LocalNativeHostBottomInset.current
+         val routeFitBottomInsetPixels = if (routePanelHeightPixels > 0) {
+-            (routePanelHeightPixels + with(density) { 20.dp.roundToPx() })
++            (routePanelHeightPixels + with(density) { (if (voyagerFit) hostControlInset + 24.dp else 20.dp).roundToPx() })
+                 .coerceAtMost((screenHeightPixels * 0.8).toInt())
+         } else {
+             routePanelBottomInsetPixels
+         }
+-        val routeFitTopInsetPixels = WindowInsets.statusBars.getTop(density) +
+-            with(density) { 56.dp.roundToPx() }
++        val routeFitTopInsetPixels = if (voyagerFit) with(density) { 96.dp.roundToPx() } else
++            WindowInsets.statusBars.getTop(density) + with(density) { 56.dp.roundToPx() }
++        val hostOwnsSystemBars = LocalNativeHostOwnsSystemBars.current
+         SideEffect {
++            if (hostOwnsSystemBars) return@SideEffect
+             val activity = hostActivity ?: return@SideEffect
+             val controller = WindowCompat.getInsetsController(activity.window, view)
+             controller.isAppearanceLightStatusBars = !themeId.dark
+@@ -761,6 +804,7 @@ fun NativeRoadstrShell(
+                 identityGateway?.fetchProfileMetadata(pubkey)
+             }
+         }
++        var nsecDialogVisible by remember { mutableStateOf(false) }
+         var bunkerDialogVisible by remember { mutableStateOf(false) }
+         var bunkerInput by remember { mutableStateOf("") }
+         var bunkerBusy by remember { mutableStateOf(false) }
+@@ -973,10 +1017,11 @@ fun NativeRoadstrShell(
+         }
+         val placeSession = remember { NativePlaceSession() }
+         val placeState by placeSession.state.collectAsState()
+-        val showSearchPlace: (String, String?, SearchResponsePoint) -> Unit = { label, address, point ->
++        fun showSearchPlace(label: String, address: String?, point: SearchResponsePoint, historyLabel: String = label, lookupArticle: Boolean = true) {
+             val revision = placeSession.state.value.revision.coerceAtLeast(0L) + 1L
+             if (placeSession.begin(revision, point, address = address ?: label)) {
+                 journeyCoordinator?.closeSearchForPlace()
++                if (voyagerHostSkin) journeyCoordinator?.recordSearch(historyLabel, point)
+                 // First reveal the spatial relationship with the current fix,
+                 // then land smoothly on the selected POI above its place card.
+                 journeyScope.launch {
+@@ -996,7 +1041,7 @@ fun NativeRoadstrShell(
+                 // by text so this flow does not disclose another exact point.
+                 journeyScope.launch {
+                     val article = runCatching {
+-                        journeyGateway?.wikipediaArticle(label, voiceLanguage)
++                        if (lookupArticle) journeyGateway?.wikipediaArticle(label, voiceLanguage) else null
+                     }.getOrNull()
+                     placeSession.submit(
+                         revision = revision,
+@@ -1104,13 +1149,16 @@ fun NativeRoadstrShell(
+         }
+         val profileSession = remember { NativeProfileSession() }
+         val profileState by profileSession.state.collectAsState()
+-        LaunchedEffect(profileState.revision, profileState.status, identityState, settingsState.values.profilePublic) {
++        var profileTargetPubkey by remember { mutableStateOf<String?>(null) }
++        LaunchedEffect(profileState.revision, profileState.status, profileState.ownProfile, identityState, settingsState.values.profilePublic) {
++            if (!profileState.ownProfile) return@LaunchedEffect
+             if (profileState.status == app.roadstr.feature.profile.NativeProfileStatus.Loading ||
+                 profileState.status == app.roadstr.feature.profile.NativeProfileStatus.LoggedOut
+             ) {
+                 val pubkey = identityState.pubkeyHex
+                 val flavor = identityState.flavor
+                 if (identityState.loggedIn && pubkey != null && flavor != null) {
++                    profileTargetPubkey = pubkey
+                     val metadata = profileMetadata ?: identityGateway?.fetchProfileMetadata(pubkey)
+                     profileSession.showProfile(
+                         revision = profileState.revision,
+@@ -1182,7 +1230,7 @@ fun NativeRoadstrShell(
+         // Every dialog that shows or takes a secret keeps it out of screenshots and the
+         // recents thumbnail: bunker URI, NWC string, routing API key, and the nostr host's
+         // secret prompts (sync passphrase, favourites export/import password, retries).
+-        val sensitiveDialogVisible = bunkerDialogVisible || nwcDialogVisible ||
++        val sensitiveDialogVisible = bunkerDialogVisible || nwcDialogVisible || nsecDialogVisible ||
+             routingKeyPrompt?.secret == true || nostrHost?.prompt?.secret == true
+         DisposableEffect(sensitiveDialogVisible, hostActivity) {
+             val window = hostActivity?.window
+@@ -1201,8 +1249,55 @@ fun NativeRoadstrShell(
+         )
+         // The account's own reports and zap balance come from the relays after the
+         // profile is up, so the screen opens at once and fills in.
+-        var myReports by remember { mutableStateOf<List<NativeRoadEvent>>(emptyList()) }
++        var profileReportEvents by remember { mutableStateOf<Map<String, NativeRoadEvent>>(emptyMap()) }
+         var reportsLoadedFor by remember { mutableLongStateOf(-1L) }
++        fun profileReportInputs(
++            events: List<NativeRoadEvent>,
++            details: Map<String, Pair<String?, Long>> = emptyMap(),
++        ) = events.map { event ->
++            val detail = details[event.id]
++            app.roadstr.feature.profile.NativeProfileReportInput(
++                id = event.id,
++                category = event.category,
++                createdAtSeconds = event.createdAt,
++                address = detail?.first,
++                comment = event.comment,
++                confirmations = event.confirmations,
++                denials = event.denials,
++                zapMsat = detail?.second ?: 0L,
++            )
++        }
++        suspend fun loadProfileReportDetails(
++            events: List<NativeRoadEvent>,
++            zapTotalMsat: suspend (String, String) -> Long,
++            onProgress: suspend (Map<String, Pair<String?, Long>>) -> Unit,
++        ) {
++            val details = LinkedHashMap<String, Pair<String?, Long>>()
++            events.take(app.roadstr.feature.profile.NativeProfilePresenter.MAX_REPORTS).chunked(6).forEach { batch ->
++                val hydrated = coroutineScope {
++                    batch.map { event ->
++                        async {
++                            val address = async {
++                                runCatching {
++                                    journeyGateway?.reverseGeocode(
++                                        SearchResponsePoint(event.latitude, event.longitude),
++                                        voiceLanguage,
++                                    )?.display
++                                }.getOrNull()
++                            }
++                            val zapped = async {
++                                runCatching { zapTotalMsat(event.id, event.pubkey) }
++                                    .getOrDefault(0L)
++                                    .coerceIn(0L, app.roadstr.feature.profile.NativeProfilePresenter.MAX_BALANCE_MSAT)
++                            }
++                            Triple(event.id, address.await(), zapped.await())
++                        }
++                    }.map { it.await() }
++                }
++                hydrated.forEach { (id, address, zapMsat) -> details[id] = address to zapMsat }
++                onProgress(details.toMap())
++            }
++        }
+         LaunchedEffect(profileState.revision, profileState.status, identityState.pubkeyHex) {
+             val ownerPubkey = identityState.pubkeyHex ?: return@LaunchedEffect
+             val bridge = nostrHost?.nostr ?: return@LaunchedEffect
+@@ -1220,6 +1315,7 @@ fun NativeRoadstrShell(
+                 reports: List<NativeRoadEvent>,
+                 loading: Boolean,
+                 balanceMsat: Long?,
++                details: Map<String, Pair<String?, Long>> = emptyMap(),
+             ) = app.roadstr.feature.profile.NativeProfileInput(
+                 pubkeyHex = ownerPubkey,
+                 ownProfile = true,
+@@ -1229,16 +1325,7 @@ fun NativeRoadstrShell(
+                 flavor = flavor,
+                 displayName = snapshot.displayName,
+                 pictureUrl = snapshot.pictureUrl,
+-                reports = reports.map { event ->
+-                    app.roadstr.feature.profile.NativeProfileReportInput(
+-                        id = event.id,
+-                        category = event.category,
+-                        createdAtSeconds = event.createdAt,
+-                        comment = event.comment,
+-                        confirmations = event.confirmations,
+-                        denials = event.denials,
+-                    )
+-                },
++                reports = profileReportInputs(reports, details),
+                 reportsLoading = loading,
+                 balanceMsat = balanceMsat,
+             )
+@@ -1248,12 +1335,104 @@ fun NativeRoadstrShell(
+                 val zapped = async { bridge.zaps?.balanceMsat(ownerPubkey) }
+                 reports.await() to zapped.await()
+             }
+-            myReports = events
++            profileReportEvents = events.associateBy(NativeRoadEvent::id)
+             profileSession.showProfile(
+                 snapshot.revision,
+                 input(events, false, balance),
+                 System.currentTimeMillis() / 1_000L,
+             )
++            loadProfileReportDetails(
++                events,
++                zapTotalMsat = { id, author -> bridge.zaps?.zapTotalMsat(id, author) ?: 0L },
++            ) { details ->
++                if (profileSession.state.value.revision == snapshot.revision &&
++                    profileSession.state.value.status == app.roadstr.feature.profile.NativeProfileStatus.Ready
++                ) {
++                    profileSession.showProfile(
++                        snapshot.revision,
++                        input(events, false, balance, details),
++                        System.currentTimeMillis() / 1_000L,
++                    )
++                }
++            }
++        }
++        LaunchedEffect(profileState.revision, profileState.status, profileState.ownProfile, profileTargetPubkey, nostrHost) {
++            val snapshot = profileState
++            if (snapshot.ownProfile || snapshot.status != app.roadstr.feature.profile.NativeProfileStatus.Loading) {
++                return@LaunchedEffect
++            }
++            val pubkey = profileTargetPubkey ?: return@LaunchedEffect
++            val bridge = nostrHost?.nostr
++            val isPublic = bridge?.visibility?.fetch(pubkey) == true
++            if (!isPublic) {
++                profileReportEvents = emptyMap()
++                profileSession.showProfile(
++                    snapshot.revision,
++                    app.roadstr.feature.profile.NativeProfileInput(
++                        pubkeyHex = pubkey,
++                        ownProfile = false,
++                        profilePublic = false,
++                    ),
++                    System.currentTimeMillis() / 1_000L,
++                )
++                return@LaunchedEffect
++            }
++            val metadata = bridge?.profileLookup?.invoke(pubkey)
++            val reportsService = bridge?.userReports
++            profileSession.showProfile(
++                snapshot.revision,
++                app.roadstr.feature.profile.NativeProfileInput(
++                    pubkeyHex = pubkey,
++                    ownProfile = false,
++                    profilePublic = true,
++                    displayName = metadata?.displayName,
++                    name = metadata?.name,
++                    pictureUrl = metadata?.pictureUrl,
++                    reportsLoading = reportsService != null,
++                ),
++                System.currentTimeMillis() / 1_000L,
++            )
++            val (events, balance) = coroutineScope {
++                val reports = async { reportsService?.userEvents(pubkey).orEmpty() }
++                val zapped = async { bridge?.zaps?.balanceMsat(pubkey) }
++                reports.await() to zapped.await()
++            }
++            if (profileSession.state.value.revision == snapshot.revision &&
++                profileSession.state.value.status == app.roadstr.feature.profile.NativeProfileStatus.Ready
++            ) {
++                profileReportEvents = events.associateBy(NativeRoadEvent::id)
++                fun profileInput(details: Map<String, Pair<String?, Long>> = emptyMap()) =
++                    app.roadstr.feature.profile.NativeProfileInput(
++                        pubkeyHex = pubkey,
++                        ownProfile = false,
++                        profilePublic = true,
++                        displayName = metadata?.displayName,
++                        name = metadata?.name,
++                        pictureUrl = metadata?.pictureUrl,
++                        reports = profileReportInputs(events, details),
++                        reportsLoading = false,
++                        balanceMsat = balance,
++                    )
++                profileSession.showProfile(
++                    snapshot.revision,
++                    profileInput(),
++                    System.currentTimeMillis() / 1_000L,
++                )
++                loadProfileReportDetails(
++                    events,
++                    zapTotalMsat = { id, author -> bridge.zaps?.zapTotalMsat(id, author) ?: 0L },
++                ) { details ->
++                    if (profileSession.state.value.revision == snapshot.revision &&
++                        profileSession.state.value.status == app.roadstr.feature.profile.NativeProfileStatus.Ready
++                    ) {
++                        profileSession.showProfile(
++                            snapshot.revision,
++                            profileInput(details),
++                            System.currentTimeMillis() / 1_000L,
++                        )
++                    }
++                }
++            }
+         }
+         // Every panel that prints a distance or a speed follows the units switch:
+         // each session was created metric and only ever told otherwise here.
+@@ -1297,6 +1476,22 @@ fun NativeRoadstrShell(
+             NativeActiveNavigationSession(navigationHudSession, routeSession)
+         }
+         val activeNavigationState by activeNavigationSession.state.collectAsState()
++        var waypointSearch by remember { mutableStateOf<Long?>(null) }
++        var pendingWaypoint by remember { mutableStateOf<Long?>(null) }
++        LaunchedEffect(searchState.status, activeNavigationState.active) {
++            if (searchState.status == NativeSearchUiStatus.Hidden) waypointSearch = null
++            if (!activeNavigationState.active && waypointSearch != null) journeyCoordinator?.dismissSearch()
++        }
++        LaunchedEffect(pendingWaypoint, activeNavigationState.rerouting, activeNavigationState.revision) {
++            val requested = pendingWaypoint ?: return@LaunchedEffect
++            val latest = activeNavigationSession.state.value
++            if (!latest.rerouting) {
++                pendingWaypoint = null
++                if (latest.active && latest.revision == requested) {
++                    Toast.makeText(context, R.string.voyager_waypoint_failed, Toast.LENGTH_LONG).show()
++                }
++            }
++        }
+         LaunchedEffect(journeySnapshot?.newlyUnlocked) {
+             val unlocked = journeySnapshot?.newlyUnlocked.orEmpty()
+             if (unlocked.isNotEmpty()) {
+@@ -1885,7 +2080,8 @@ fun NativeRoadstrShell(
+                         routePlanningState.status == NativeRoutePlanningStatus.Preview,
+                     transitVisible = transitOwnsScreen,
+                     unreadActivityCount = nostrHost?.activityUnread ?: 0,
+-                    favorites = favorites.mapIndexed { index, place -> NativeHomeFavorite("$index:${place.label}", place.label) },
++                    favorites = (if (voyagerHostSkin) favorites.take(NativeHomePresenter.MAX_VISIBLE_FAVORITES) else favorites)
++                        .mapIndexed { index, place -> NativeHomeFavorite("$index:${place.label}", place.label) },
+                 ),
+             )
+         }
+@@ -1963,6 +2159,7 @@ fun NativeRoadstrShell(
+                 // route to one side of the screen (most visible on long trips).
+                 routeState.snapshot.activeRuns.forEach { addAll(it.points) }
+                 addAll(routeState.snapshot.completedPoints)
++                if (voyagerHostSkin) routeState.snapshot.alternativeRoutes.forEach { addAll(it) }
+             }.distinct()
+             if (routePoints.isNotEmpty()) {
+                 // Let the sheet finish laying out so one smooth fit replaces a
+@@ -1973,6 +2170,7 @@ fun NativeRoadstrShell(
+                     nowMillis = SystemClock.elapsedRealtime(),
+                     bottomInsetPixels = routeFitBottomInsetPixels,
+                     topInsetPixels = routeFitTopInsetPixels,
++                    horizontalInsetPixels = if (voyagerHostSkin) with(density) { 48.dp.roundToPx() } else NativeMapCameraSession.ROUTE_FIT_PADDING_PX,
+                 )
+             }
+         }
+@@ -1989,8 +2187,16 @@ fun NativeRoadstrShell(
+             activityOpen = activityInboxState.status != app.roadstr.feature.activity.NativeActivityInboxStatus.Hidden,
+             reportOpen = roadEventState.surface != app.roadstr.feature.report.NativeRoadEventSurface.Hidden,
+             wikipediaOpen = wikipediaState.status != app.roadstr.feature.wikipedia.NativeWikipediaStatus.Hidden,
+-            searchOpen = searchState.status != NativeSearchUiStatus.Hidden,
++            searchOpen = searchState.status != NativeSearchUiStatus.Hidden && !LocalNativeHostVoyagerSkin.current,
+         )
++        val hostPageCovered = LocalNativeHostPageCovered.current
++        SideEffect {
++            if (hostOwnsSystemBars && !hostPageCovered) {
++                (context as? Activity)?.let { activity ->
++                    WindowCompat.getInsetsController(activity.window, view).isAppearanceLightStatusBars = !themeId.dark
++                }
++            }
++        }
+         LaunchedEffect(hostChromeObscured) { onHostChromeObscured(hostChromeObscured) }
+         DisposableEffect(Unit) {
+             onDispose { onHostChromeObscured(false) }
+@@ -2101,6 +2307,7 @@ fun NativeRoadstrShell(
+                         destination = NativeMapPoint(destination.latitude, destination.longitude),
+                         mode = mode,
+                         nowLabel = navigationNowLabel,
++                        via = journeyCoordinator.navigationWaypoints(revision),
+                     )
+                 ) {
+                     if (routePlanningSession.beginNavigation(revision)) {
+@@ -2273,6 +2480,7 @@ fun NativeRoadstrShell(
+                 }
+             }
+         }
++        var visibleMapCenter by remember { mutableStateOf<SearchResponsePoint?>(null) }
+         Scaffold(
+             modifier = Modifier
+                 .fillMaxSize()
+@@ -2286,9 +2494,9 @@ fun NativeRoadstrShell(
+                     .padding(innerPadding),
+             ) {
+                 NativeMapLibreHost(
+-                    // Theme darkness belongs to app chrome. Keep the map in its
+-                    // normal daytime style, matching the stable Flutter shell.
+-                    dark = settingsState.values.darkMapEnabled,
++                    // In Voyager skin, choosing a dark map theme or solar auto-dark switches
++                    // the MapLibre style to dark as well, matching the Flutter baseline.
++                    dark = if (voyagerHostSkin) (themeId.dark || settingsState.values.darkMapEnabled) else settingsState.values.darkMapEnabled,
+                     mapEngine = performanceProfile.mapEngine,
+                     maximumFps = performanceProfile.maximumFps,
+                     tileUrl = remember(settingsState.values.mapTileUrl) {
+@@ -2301,7 +2509,8 @@ fun NativeRoadstrShell(
+                         it.artifact.datasetType == app.roadstr.service.offline.OfflineDatasetType.PmTilesMap ||
+                             it.artifact.datasetType == app.roadstr.service.offline.OfflineDatasetType.MbTilesMap
+                     },
+-                    routeOverlay = routeState.snapshot,
++                    routeOverlay = if (voyagerHostSkin && (routePlanningState.status == NativeRoutePlanningStatus.Alternatives || activeNavigationState.active))
++                        routeState.snapshot.copy(destinationPoint = null) else routeState.snapshot,
+                     transitOverlay = transitState,
+                     cameraCommand = cameraState.command,
+                     // The vehicle is drawn where the camera frame says it is.
+@@ -2310,6 +2519,7 @@ fun NativeRoadstrShell(
+                         if (drawn == null || cursorState.point == null) cursorState else cursorState.copy(point = drawn)
+                     },
+                     pointOverlay = pointOverlayState,
++                    onCameraCenterChanged = { visibleMapCenter = SearchResponsePoint(it.latitude, it.longitude) },
+                     onCameraGesture = cameraSession::onUserGesture,
+                     onBearingChanged = { mapBearingDegrees.floatValue = it },
+                     onMapInteraction = { interaction ->
+@@ -2343,8 +2553,12 @@ fun NativeRoadstrShell(
+                             }
+                         }
+                     },
+-                    modifier = Modifier.fillMaxSize(),
++                    modifier = Modifier.fillMaxSize().then(if (LocalNativeHostVoyagerSkin.current) Modifier.navigationBarsPadding() else Modifier),
+                 )
++                val controlInsets = if (voyagerHostSkin) {
++                    Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
++                } else Modifier
++                Box(Modifier.fillMaxSize().padding(bottom = LocalNativeHostBottomInset.current)) {
+                 if (
+                     homeState.visible &&
+                     searchState.status == NativeSearchUiStatus.Hidden &&
+@@ -2354,12 +2568,14 @@ fun NativeRoadstrShell(
+                 ) {
+                     NativeHomeChrome(
+                         snapshot = homeState,
++                        modifier = controlInsets,
+                         profilePictureUrl = if (identityState.loggedIn) profileMetadata?.pictureUrl else null,
+                         onToggleExpanded = homeSession::toggleExpanded,
+                         onAction = { revision, action ->
+                             when (homeSession.action(revision, action)) {
+                             NativeHomeAction.Navigate -> {
+-                                journeyCoordinator?.openSearch(gpsSearchPoint != null)
++                                if (voyagerHostSkin) journeyCoordinator?.openPlanner(gpsSearchPoint, myLocationLabel)
++                                else journeyCoordinator?.openSearch(gpsSearchPoint != null)
+                             }
+                             NativeHomeAction.Locate -> {
+                                 if (gpsSnapshot.phase == NativeShellGpsPhase.Active) {
+@@ -2398,6 +2614,7 @@ fun NativeRoadstrShell(
+                             }
+                             null -> Unit
+                             NativeHomeAction.Profile -> {
++                                profileTargetPubkey = identityState.pubkeyHex
+                                 val revision = profileState.revision.coerceAtLeast(0L) + 1L
+                                 profileSession.begin(revision, ownProfile = true)
+                             }
+@@ -2414,17 +2631,25 @@ fun NativeRoadstrShell(
+                                 if (activeNavigationState.active) {
+                                     journeyCoordinator?.selectDestination(place.label, point, gpsSearchPoint, myLocationLabel)
+                                 } else {
+-                                    showSearchPlace(place.label, place.address, point)
++                                    showSearchPlace(
++                                        place.label,
++                                        if (voyagerHostSkin) null else place.address,
++                                        point,
++                                        lookupArticle = !voyagerHostSkin,
++                                    )
+                                 }
+                             }
+                         },
+                     )
+                 }
+-                if (!activeNavigationState.active &&
++                if (!hostChromeObscured &&
++                    !activeNavigationState.active &&
+                     !transitOwnsScreen &&
++                    !(voyagerHostSkin && landscapeLayout && homeState.expanded) &&
+                     searchState.status == NativeSearchUiStatus.Hidden &&
+-                    placeState.status == app.roadstr.feature.place.NativePlaceUiStatus.Hidden &&
+-                    routePlanningState.status == NativeRoutePlanningStatus.Hidden
++                    (voyagerHostSkin || placeState.status == app.roadstr.feature.place.NativePlaceUiStatus.Hidden) &&
++                    (routePlanningState.status == NativeRoutePlanningStatus.Hidden ||
++                        (voyagerHostSkin && routePlanningState.status == NativeRoutePlanningStatus.Alternatives))
+                 ) {
+                     NativeMapSearchButton(
+                         onClick = { journeyCoordinator?.openSearch(gpsSearchPoint != null) },
+@@ -2449,8 +2674,9 @@ fun NativeRoadstrShell(
+                 if (
+                     activeNavigationState.active &&
+                     searchState.status == NativeSearchUiStatus.Hidden &&
+-                    placeState.status == app.roadstr.feature.place.NativePlaceUiStatus.Hidden &&
+-                    routePlanningState.status == NativeRoutePlanningStatus.Hidden &&
++                    (voyagerHostSkin || placeState.status == app.roadstr.feature.place.NativePlaceUiStatus.Hidden) &&
++                    (routePlanningState.status == NativeRoutePlanningStatus.Hidden ||
++                        (voyagerHostSkin && routePlanningState.status == NativeRoutePlanningStatus.Alternatives)) &&
+                     wikipediaState.status == app.roadstr.feature.wikipedia.NativeWikipediaStatus.Hidden
+                 ) {
+                     NativeMapNavigationControls(
+@@ -2461,15 +2687,26 @@ fun NativeRoadstrShell(
+                         onReport = {
+                             gpsSnapshot.fix?.point?.let { point -> nostrHost?.openReport(point) }
+                         },
+-                        onAddWaypoint = { journeyCoordinator?.openSearch(gpsSearchPoint != null) },
+-                        horizontal = landscapeLayout,
++                        onAddWaypoint = {
++                            if (voyagerHostSkin && (gpsSearchPoint == null || activeNavigationState.rerouting)) {
++                                Toast.makeText(context, R.string.voyager_waypoint_unavailable, Toast.LENGTH_SHORT).show()
++                            } else if (journeyCoordinator?.openSearch(gpsSearchPoint != null) == true && voyagerHostSkin) {
++                                waypointSearch = activeNavigationState.revision
++                            }
++                        },
++                        horizontal = landscapeLayout && !LocalNativeHostVoyagerSkin.current,
+                         modifier = Modifier
+                             .align(Alignment.BottomEnd)
+-                            .then(if (landscapeLayout) Modifier else Modifier.navigationBarsPadding())
++                            .then(controlInsets)
++                            .then(if (landscapeLayout || voyagerHostSkin) Modifier else Modifier.navigationBarsPadding())
+                             .padding(
+                                 end = 12.dp,
+-                                // Landscape: just above the summary panel, whose height is measured.
+-                                bottom = if (landscapeLayout) {
++                                // Voyager's column clears the chrome pill in portrait and sits at the
++                                // right edge below the top-right mute button in landscape.
++                                bottom = if (voyagerHostSkin) {
++                                    if (landscapeLayout) 12.dp
++                                    else (190.dp - LocalNativeHostBottomInset.current).coerceAtLeast(0.dp)
++                                } else if (landscapeLayout) {
+                                     with(density) { navPanelHeightPixels.toDp() } + 10.dp
+                                 } else {
+                                     154.dp
+@@ -2480,10 +2717,12 @@ fun NativeRoadstrShell(
+                 if (
+                     !activeNavigationState.active &&
+                     !transitOwnsScreen &&
++                    (!LocalNativeHostVoyagerSkin.current || !homeState.visible) &&
+                     !homeState.expanded &&
+                     searchState.status == NativeSearchUiStatus.Hidden &&
+-                    placeState.status == app.roadstr.feature.place.NativePlaceUiStatus.Hidden &&
+-                    routePlanningState.status == NativeRoutePlanningStatus.Hidden &&
++                    (voyagerHostSkin || placeState.status == app.roadstr.feature.place.NativePlaceUiStatus.Hidden) &&
++                    (routePlanningState.status == NativeRoutePlanningStatus.Hidden ||
++                        (voyagerHostSkin && routePlanningState.status == NativeRoutePlanningStatus.Alternatives)) &&
+                     wikipediaState.status == app.roadstr.feature.wikipedia.NativeWikipediaStatus.Hidden &&
+                     settingsState.status == NativeSettingsStatus.Hidden &&
+                     profileState.status == app.roadstr.feature.profile.NativeProfileStatus.Hidden &&
+@@ -2494,28 +2733,71 @@ fun NativeRoadstrShell(
+                     NativeMapFreeDriveControls(
+                         headingActive = cameraState.headingUp,
+                         bearingDegrees = { mapBearingDegrees.floatValue },
+-                        showRecenter = !cameraState.followEnabled,
++                        showRecenter = voyagerHostSkin || !cameraState.followEnabled,
++                        reportAvailable = voyagerHostSkin && gpsSearchPoint != null,
++                        onReport = { gpsSnapshot.fix?.point?.let { nostrHost?.openReport(it) } },
+                         onToggleHeading = { toggleMapOrientation(false) },
+                         onRecenter = { cameraSession.recenter(SystemClock.elapsedRealtime()) },
+                         modifier = Modifier
+                             .align(Alignment.BottomEnd)
+-                            .navigationBarsPadding()
+-                            .padding(end = 12.dp, bottom = 190.dp),
++                            .then(if (voyagerHostSkin) controlInsets else Modifier.navigationBarsPadding())
++                            .padding(end = 12.dp, bottom = if (voyagerHostSkin) {
++                                val sheet = routePlanningState.status == NativeRoutePlanningStatus.Alternatives ||
++                                    placeState.status != app.roadstr.feature.place.NativePlaceUiStatus.Hidden
++                                val systemBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
++                                when {
++                                    !sheet -> systemBottom + 16.dp
++                                    landscapeLayout -> systemBottom + 92.dp // 84 dp driving card and an 8 dp gap.
++                                    else -> (280.dp - LocalNativeHostBottomInset.current).coerceAtLeast(0.dp)
++                                }
++                            } else 190.dp),
+                     )
+                 }
+-                val chooseFavorite: (String, String, SearchResponsePoint) -> Unit = { label, address, position ->
+-                    if (activeNavigationState.active) {
++                val chooseSearchPlace: (String, String, SearchResponsePoint) -> Unit = { label, address, position ->
++                    val revision = waypointSearch
++                    if (revision != null) {
++                        val origin = gpsSnapshot.fix?.point
++                        journeyCoordinator?.dismissSearch()
++                        if (origin != null && activeNavigationSession.addWaypoint(
++                                revision, origin, NativeMapPoint(position.latitude, position.longitude),
++                            )
++                        ) {
++                            pendingWaypoint = revision
++                        } else {
++                            Toast.makeText(context, R.string.voyager_waypoint_unavailable, Toast.LENGTH_LONG).show()
++                        }
++                    } else if (activeNavigationState.active) {
+                         journeyCoordinator?.selectDestination(label, position, gpsSearchPoint, myLocationLabel)
+                     } else {
+                         showSearchPlace(label, address, position)
+                     }
+                 }
++                var voyagerSubmitted by remember { mutableStateOf(false) }
++                val searchFocusManager = androidx.compose.ui.platform.LocalFocusManager.current
++                val searchKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
++                LaunchedEffect(voyagerSubmitted, searchState.status, searchState.revision) {
++                    if (voyagerSubmitted && searchState.status == NativeSearchUiStatus.Results) {
++                        voyagerSubmitted = false
++                        searchState.results.firstOrNull()?.let { result ->
++                            chooseSearchPlace(result.title, result.subtitle, result.position)
++                        }
++                    } else if (searchState.status != NativeSearchUiStatus.Loading) {
++                        voyagerSubmitted = false
++                    }
++                }
+                 NativeSearchOverlay(
+                     snapshot = searchState,
+                     onQueryChanged = { query ->
+-                        journeyCoordinator?.updateSearchQuery(query)
++                        voyagerSubmitted = false
++                        if (voyagerHostSkin) journeyCoordinator?.suggestVoyagerPlaces(query, gpsSearchPoint)
++                        else journeyCoordinator?.updateSearchQuery(query)
+                     },
+-                    onSubmit = { query ->
++                    onSubmit = submit@{ query ->
++                        if (voyagerHostSkin) {
++                            if (query.isBlank()) return@submit
++                            searchFocusManager.clearFocus()
++                            searchKeyboard?.hide()
++                        }
+                         // A saved place that matches what was typed wins over a web
+                         // search, as on the Flutter map.
+                         val saved = if (query.isBlank()) {
+@@ -2532,9 +2814,15 @@ fun NativeRoadstrShell(
+                                 query.trim(),
+                             ).firstOrNull()
+                         }
++                        val first = searchState.results.firstOrNull()
+                         if (saved != null) {
+-                            chooseFavorite(saved.label, saved.address, saved.position)
++                            chooseSearchPlace(saved.label, saved.address, saved.position)
++                        } else if (voyagerHostSkin && first != null && searchState.query == query) {
++                            chooseSearchPlace(first.title, first.subtitle, first.position)
++                        } else if (voyagerHostSkin && searchState.status == NativeSearchUiStatus.Loading && searchState.query == query) {
++                            voyagerSubmitted = true
+                         } else {
++                            voyagerSubmitted = voyagerHostSkin
+                             journeyCoordinator?.submitSearch(query, gpsSearchPoint)
+                         }
+                     },
+@@ -2570,7 +2858,9 @@ fun NativeRoadstrShell(
+                         val discovered = DiscoveryPresentation.placeAt(
+                             result.position.latitude, result.position.longitude, discovery.places,
+                         )
+-                        if (discovered != null && !activeNavigationState.active) {
++                        if (waypointSearch != null) {
++                            chooseSearchPlace(result.title, result.subtitle, result.position)
++                        } else if (discovered != null && !activeNavigationState.active) {
+                             showDiscoveryPlace(discovered)
+                         } else if (activeNavigationState.active) {
+                             cameraSession.focus(
+@@ -2583,15 +2873,17 @@ fun NativeRoadstrShell(
+                         }
+                     },
+                     onSelectFavorite = { favorite ->
+-                        chooseFavorite(favorite.label, favorite.address, favorite.position)
++                        chooseSearchPlace(favorite.label, favorite.address, favorite.position)
+                     },
+                     onSelectHistory = { history ->
+-                        if (activeNavigationState.active) {
++                        if (waypointSearch != null) {
++                            chooseSearchPlace(history.fullLabel, history.subtitle, history.position)
++                        } else if (activeNavigationState.active) {
+                             journeyCoordinator?.selectDestination(
+                                 history.fullLabel, history.position, gpsSearchPoint, myLocationLabel,
+                             )
+                         } else {
+-                            showSearchPlace(history.title, history.subtitle, history.position)
++                            showSearchPlace(history.title, history.subtitle, history.position, history.fullLabel)
+                         }
+                     },
+                     onClearHistory = {
+@@ -2603,16 +2895,13 @@ fun NativeRoadstrShell(
+                         .statusBarsPadding()
+                         .padding(start = 12.dp, end = 12.dp, top = 12.dp),
+                 )
+-                NativeSettingsPanel(
+-                    snapshot = settingsState,
+-                    maximumScreenBrightness = maximumScreenBrightness,
+-                    onAction = { revision, action ->
++                val settingsAction: (Long, NativeSettingsUiAction) -> Unit = settingsAction@{ revision, action ->
+                         when (action) {
+                             NativeSettingsUiAction.Close -> settingsSession.hide(revision)
+                             is NativeSettingsUiAction.BooleanChanged -> {
+                                 if (action.key.isMeshRadioFeature() && meshHost != null) {
+                                     meshHost.toggle(action.key, action.value)
+-                                    return@NativeSettingsPanel
++                                    return@settingsAction
+                                 }
+                                 settingsSession.updateBoolean(revision, action.key, action.value)
+                                 if (action.key.storageKey == "voiceEnabled") {
+@@ -2788,7 +3077,38 @@ fun NativeRoadstrShell(
+                             NativeSettingsUiAction.CancelSpeechDownload -> speechGateway?.cancelDownload()
+                             NativeSettingsUiAction.DeleteSpeechModel -> speechGateway?.deleteModel()
+                         }
+-                    },
++                }
++                val hostSettingsBridge = LocalNativeHostSettingsBridge.current
++                SideEffect {
++                    hostSettingsBridge?.publish(settingsState.values.copy(
++                        favoritesCount = favorites.size,
++                        favoritePlaces = favorites.map { NativeSettingsFavorite(it.label, it.address) },
++                        syncIdentityAvailable = identityState.loggedIn,
++                        syncPassphraseConfigured = nostr?.syncSecrets?.passphraseConfigured() == true,
++                        customSyncRelay = nostr?.syncSecrets?.customRelay(),
++                        lastSyncMillis = nostr?.syncSecrets?.lastSyncMillis(),
++                    ), dispatch = { action ->
++                        if (action is NativeSettingsUiAction.BooleanChanged && action.key == NativeSettingsBooleanKey.FavoritesSyncAuto) {
++                            onSettingsChanged(settingsSession.state.value.values.copy(favoritesSyncAutoEnabled = action.value))
++                        } else settingsAction(settingsSession.state.value.revision, action)
++                    }, add = {
++                        val nextRevision = savedPlacesState.revision.coerceAtLeast(0L) + 1L
++                        if (savedPlacesSession.show(nextRevision, favorites, parkingPosition)) {
++                            favoriteEditorFromSettings = true
++                            favoriteEditorIndex = null
++                            favoriteEditorLabel = ""
++                            favoriteEditorAddress = ""
++                            favoriteEditorOriginalAddress = ""
++                            favoriteEditorError = false
++                            favoriteEditorVisible = true
++                        }
++                    })
++                }
++                DisposableEffect(hostSettingsBridge) { onDispose { hostSettingsBridge?.detach() } }
++                NativeSettingsPanel(
++                    snapshot = settingsState,
++                    maximumScreenBrightness = maximumScreenBrightness,
++                    onAction = settingsAction,
+                     modifier = Modifier.align(Alignment.BottomCenter),
+                     webSearchActive = NativeWebSearchEditor.isActive(webSettings),
+                 )
+@@ -3055,9 +3375,49 @@ fun NativeRoadstrShell(
+                         modifier = Modifier.align(Alignment.BottomCenter),
+                     )
+                 }
++                var plannerField by remember { mutableIntStateOf(0) }
++                var plannerSuggestions by remember { mutableStateOf<List<app.roadstr.feature.search.NativeSearchResultPresentation>>(emptyList()) }
++                var plannerSearching by remember { mutableStateOf(false) }
++                val plannerQuery = if (plannerField < 0) routePlanningState.originQuery else routePlanningState.stops.getOrNull(plannerField)?.query.orEmpty()
++                LaunchedEffect(voyagerHostSkin, routePlanningState.status, plannerField, plannerQuery) {
++                    plannerSuggestions = emptyList(); plannerSearching = false
++                    if (!voyagerHostSkin || routePlanningState.status != NativeRoutePlanningStatus.Planner || plannerField == Int.MIN_VALUE ||
++                        plannerQuery.trim().length < 3 || plannerQuery == myLocationLabel) return@LaunchedEffect
++                    kotlinx.coroutines.delay(500)
++                    plannerSearching = true
++                    try {
++                        val results = journeyGateway?.search(plannerQuery, gpsSearchPoint,
++                            settingsState.values.languageCode ?: Locale.getDefault().language, {}).orEmpty()
++                        plannerSuggestions = results.map { result -> app.roadstr.feature.search.NativeSearchResultPresentation(
++                            title = result.shortName, subtitle = result.categoryLabel.ifBlank { result.displayName },
++                            emoji = result.emoji, distanceLabel = null, position = result.position, transitStop = result.transitStop)
++                        }
++                    } catch (error: Exception) {
++                        if (error is kotlinx.coroutines.CancellationException) throw error
++                    } finally { plannerSearching = false }
++                }
+                 if (transitUiState.status == app.roadstr.feature.transit.NativeTransitUiStatus.Hidden) {
+                     NativeRoutePlanningPanel(
+                     snapshot = routePlanningState,
++                    hostSuggestions = plannerSuggestions,
++                    hostSearching = plannerSearching,
++                    hostActiveField = plannerField,
++                    hostCanCalculate = journeyCoordinator?.plannerReady(gpsSearchPoint, myLocationLabel, visibleMapCenter) == true,
++                    onHostFieldFocused = { plannerField = it },
++                    onHostSuggestionSelected = { result ->
++                        if (plannerField < 0) {
++                            routePlanningSession.updateOrigin(routePlanningState.revision, result.title)
++                            journeyCoordinator?.rememberPlannerPoint(null, result.title, result.position)
++                        } else {
++                            val stop = routePlanningState.stops.getOrNull(plannerField)
++                            if (stop != null) {
++                                routePlanningSession.updateStop(routePlanningState.revision, plannerField, result.title)
++                                journeyCoordinator?.rememberPlannerPoint(stop.id, result.title, result.position)
++                            }
++                        }
++                        plannerSuggestions = emptyList()
++                        plannerField = Int.MIN_VALUE
++                    },
+                     onOriginChanged = { value ->
+                         routePlanningSession.updateOrigin(routePlanningState.revision, value)
+                     },
+@@ -3090,7 +3450,9 @@ fun NativeRoadstrShell(
+                         }
+                     },
+                     onCalculate = {
+-                        journeyCoordinator?.calculateRoute(
++                        if (voyagerHostSkin) journeyCoordinator?.calculateVoyagerRoute(gpsSearchPoint, myLocationLabel,
++                            visibleMapCenter, settingsState.values.avoidUnpavedRoads)
++                        else journeyCoordinator?.calculateRoute(
+                             snapshot = routePlanningState,
+                             gpsPoint = gpsSearchPoint,
+                             myLocationLabel = myLocationLabel,
+@@ -3132,7 +3494,9 @@ fun NativeRoadstrShell(
+                         journeyCoordinator?.cancelRoute()
+                     },
+                     modifier = Modifier
+-                        .align(Alignment.BottomCenter)
++                        .align(if (voyagerHostSkin && routePlanningState.status == NativeRoutePlanningStatus.Planner) Alignment.TopCenter else Alignment.BottomCenter)
++                        .then(if (voyagerHostSkin && routePlanningState.status == NativeRoutePlanningStatus.Planner) Modifier.statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 12.dp) else Modifier)
++                        .then(if (routePlanningState.status == NativeRoutePlanningStatus.Alternatives) controlInsets else Modifier)
+                         .onSizeChanged { routePanelHeightPixels = it.height },
+                     )
+                 }
+@@ -3400,11 +3764,12 @@ fun NativeRoadstrShell(
+                     onSearchWeb = { query ->
+                         onOpenExternal(settingsState.values.searchEngine.searchUrl(query))
+                     },
+-                    modifier = Modifier.align(Alignment.BottomCenter),
++                    modifier = Modifier.align(Alignment.BottomCenter).then(controlInsets),
+                 )
+                 }
+                 RoadstrScreenReveal(profileState.status != app.roadstr.feature.profile.NativeProfileStatus.Hidden) {
+                 NativeProfilePanel(
++                    onNsecLogin = { nsecDialogVisible = true },
+                     snapshot = profileState,
+                     onClose = profileSession::hide,
+                     onAmberLogin = { revision -> onAmberLogin(revision) },
+@@ -3414,12 +3779,8 @@ fun NativeRoadstrShell(
+                         bunkerDialogVisible = true
+                     },
+                     onCopyNpub = {
+-                        identityState.pubkeyHex?.let { pubkey ->
+-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+-                            clipboard.setPrimaryClip(
+-                                ClipData.newPlainText("npub", NostrNip19.encodePublicKey(pubkey)),
+-                            )
+-                        }
++                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
++                        clipboard.setPrimaryClip(ClipData.newPlainText("npub", it))
+                     },
+                     onVisibilityChanged = { revision, profilePublic ->
+                         profileSession.updateVisibility(revision, profilePublic)
+@@ -3431,7 +3792,7 @@ fun NativeRoadstrShell(
+                         nostrHost?.visibilityChanged(profilePublic)
+                     },
+                     onReportSelected = { id ->
+-                        myReports.firstOrNull { it.id == id }?.let { event ->
++                        profileReportEvents[id]?.let { event ->
+                             profileSession.hide(profileState.revision)
+                             cameraSession.focus(
+                                 NativeMapPoint(event.latitude, event.longitude),
+@@ -3750,6 +4111,7 @@ fun NativeRoadstrShell(
+                         }
+                     },
+                     onOpenSettings = showSettings,
++                    modifier = controlInsets,
+                     onBottomPanelHeight = { navPanelHeightPixels = it },
+                 )
+                 NativeRoadEventPanels(
+@@ -3764,7 +4126,12 @@ fun NativeRoadstrShell(
+                     onSpeedChanged = roadEventSession::updateSpeed,
+                     onSubmit = { revision -> nostrHost?.reports?.submit(revision) },
+                     onOpenReporter = {
+-                        roadEventState.detail?.reporterNpub?.let { npub -> onOpenExternal("nostr:$npub") }
++                        roadEventState.detail?.pubkey?.let { pubkey ->
++                            profileTargetPubkey = pubkey
++                            profileReportEvents = emptyMap()
++                            val revision = profileState.revision.coerceAtLeast(0L) + 1L
++                            profileSession.begin(revision, ownProfile = pubkey == identityState.pubkeyHex)
++                        }
+                     },
+                     onVote = { _, stillThere ->
+                         roadEventState.detail?.id?.let { id -> nostrHost?.reports?.vote(id, stillThere) }
+@@ -3786,20 +4153,31 @@ fun NativeRoadstrShell(
+                     modifier = Modifier.align(Alignment.BottomCenter),
+                 )
+                 NativeNavigationArrivalBanner(
+-                    visible = activeNavigationState.arrived,
++                    visible = activeNavigationState.arrived && !hostChromeObscured,
+                     onDismiss = {
+                         activeNavigationSession.dismissArrival(activeNavigationState.revision)
+                     },
+                 )
+                 NativeZtlWarningBanner(
+-                    visible = ztlWarningKey != null && dismissedZtlWarning != ztlWarningKey &&
+-                        !activeNavigationState.arrived,
++                    visible = !hostChromeObscured && ztlWarningKey != null && dismissedZtlWarning != ztlWarningKey &&
++                        !activeNavigationState.arrived &&
++                        !homeState.expanded &&
++                        !parkingPanelVisible &&
++                        contextMenuPoint == null &&
++                        roadEventState.surface == app.roadstr.feature.report.NativeRoadEventSurface.Hidden &&
++                        savedPlacesState.status == NativeSavedPlacesStatus.Hidden &&
++                        searchState.status == NativeSearchUiStatus.Hidden &&
++                        routePlanningState.status != NativeRoutePlanningStatus.Planner,
+                     inside = insideZtl,
+                     name = ztlName,
+                     acronym = ztlAcronym,
+                     navigating = activeNavigationState.active,
+                     onDismiss = { dismissedZtlWarning = ztlWarningKey },
+                 )
++                if (nsecDialogVisible) app.roadstr.feature.profile.VoyagerNsecDialog(
++                    onDismiss = { nsecDialogVisible = false },
++                    onLogin = { encoded -> identityGateway?.loginNsec(encoded) == true },
++                )
+                 if (saveRouteDialogVisible || renameSavedRoute != null) {
+                     val renaming = renameSavedRoute
+                     AlertDialog(
+@@ -3899,7 +4277,9 @@ fun NativeRoadstrShell(
+                     onCancel = { myLocationRequest = null },
+                 )
+                 if (exitNavigationDialogVisible) {
+-                    AlertDialog(
++                    if (voyagerHostSkin) app.roadstr.feature.navigation.VoyagerNavigationExitDialog(
++                        onDismiss = { exitNavigationDialogVisible = false }, onConfirm = stopNavigation)
++                    else AlertDialog(
+                         onDismissRequest = { exitNavigationDialogVisible = false },
+                         title = { androidx.compose.material3.Text(stringResource(R.string.native_nav_exit)) },
+                         text = { androidx.compose.material3.Text(stringResource(R.string.native_nav_exit_body)) },
+@@ -3916,7 +4296,79 @@ fun NativeRoadstrShell(
+                     )
+                 }
+                 if (favoriteEditorVisible) {
+-                    AlertDialog(
++                    val saveFavorite: (SearchResponsePoint?) -> Unit = { picked ->
++                        favoriteEditorBusy = true
++                        favoriteEditorError = false
++                        journeyScope.launch {
++                            val index = favoriteEditorIndex
++                            val existing = index?.let { favorites.getOrNull(it) }
++                            val point = picked ?: if (
++                                existing != null &&
++                                favoriteEditorAddress.trim() == favoriteEditorOriginalAddress.trim()
++                            ) {
++                                SearchResponsePoint(
++                                    existing.point.latitude,
++                                    existing.point.longitude,
++                                )
++                            } else {
++                                runCatching {
++                                    journeyGateway?.search(
++                                        query = favoriteEditorAddress.trim(),
++                                        near = gpsSearchPoint,
++                                        languageCode = voiceLanguage,
++                                        onPartial = {},
++                                    )?.firstOrNull()?.position
++                                }.getOrNull()
++                            }
++                            if (point == null) {
++                                favoriteEditorBusy = false
++                                favoriteEditorError = true
++                            } else {
++                                val place = NativeSavedPlace(
++                                    label = favoriteEditorLabel.trim(),
++                                    address = favoriteEditorAddress.trim(),
++                                    point = NativeMapPoint(point.latitude, point.longitude),
++                                )
++                                if (savedPlacesSession.upsert(savedPlacesState.revision, place, index)) {
++                                    favorites = savedPlacesSession.state.value.favorites
++                                    onFavoritesChanged(favorites)
++                                    nostrHost?.favoritesChangedLocally(favorites)
++                                    favoriteEditorVisible = false
++                                } else {
++                                    favoriteEditorError = true
++                                }
++                                favoriteEditorBusy = false
++                            }
++                        }
++                    }
++                    if (LocalNativeHostVoyagerSkin.current) {
++                        app.roadstr.feature.saved.VoyagerFavoriteEditorDialog(
++                            isEdit = favoriteEditorIndex != null,
++                            initialTitle = favoriteEditorLabel,
++                            label = favoriteEditorLabel,
++                            address = favoriteEditorAddress,
++                            busy = favoriteEditorBusy,
++                            error = favoriteEditorError,
++                            onLabelChange = {
++                                favoriteEditorLabel = it
++                                favoriteEditorError = false
++                            },
++                            onAddressChange = {
++                                favoriteEditorAddress = it
++                                favoriteEditorError = false
++                            },
++                            onSearchSuggestions = { query ->
++                                journeyGateway?.search(
++                                    query = query,
++                                    near = gpsSearchPoint,
++                                    languageCode = voiceLanguage,
++                                    onPartial = {},
++                                ).orEmpty()
++                            },
++                            onDismiss = { favoriteEditorVisible = false },
++                            onSave = saveFavorite,
++                        )
++                    } else AlertDialog(
+                         onDismissRequest = {
+                             if (!favoriteEditorBusy) favoriteEditorVisible = false
+                         },
+@@ -3967,51 +4419,7 @@ fun NativeRoadstrShell(
+                                 enabled = !favoriteEditorBusy &&
+                                     favoriteEditorLabel.isNotBlank() &&
+                                     favoriteEditorAddress.isNotBlank(),
+-                                onClick = {
+-                                    favoriteEditorBusy = true
+-                                    favoriteEditorError = false
+-                                    journeyScope.launch {
+-                                        val index = favoriteEditorIndex
+-                                        val existing = index?.let { favorites.getOrNull(it) }
+-                                        val point = if (
+-                                            existing != null &&
+-                                            favoriteEditorAddress.trim() == favoriteEditorOriginalAddress.trim()
+-                                        ) {
+-                                            SearchResponsePoint(
+-                                                existing.point.latitude,
+-                                                existing.point.longitude,
+-                                            )
+-                                        } else {
+-                                            runCatching {
+-                                                journeyGateway?.search(
+-                                                    query = favoriteEditorAddress.trim(),
+-                                                    near = gpsSearchPoint,
+-                                                    languageCode = voiceLanguage,
+-                                                    onPartial = {},
+-                                                )?.firstOrNull()?.position
+-                                            }.getOrNull()
+-                                        }
+-                                        if (point == null) {
+-                                            favoriteEditorBusy = false
+-                                            favoriteEditorError = true
+-                                        } else {
+-                                            val place = NativeSavedPlace(
+-                                                label = favoriteEditorLabel.trim(),
+-                                                address = favoriteEditorAddress.trim(),
+-                                                point = NativeMapPoint(point.latitude, point.longitude),
+-                                            )
+-                                            if (savedPlacesSession.upsert(savedPlacesState.revision, place, index)) {
+-                                                favorites = savedPlacesSession.state.value.favorites
+-                                                onFavoritesChanged(favorites)
+-                                                nostrHost?.favoritesChangedLocally(favorites)
+-                                                favoriteEditorVisible = false
+-                                            } else {
+-                                                favoriteEditorError = true
+-                                            }
+-                                            favoriteEditorBusy = false
+-                                        }
+-                                    }
+-                                },
++                                onClick = { saveFavorite(null) },
+                             ) {
+                                 androidx.compose.material3.Text(stringResource(R.string.native_settings_nwc_save))
+                             }
+@@ -4026,6 +4434,7 @@ fun NativeRoadstrShell(
+                         },
+                     )
+                 }
++                } // Host inset applies to controls, while the map remains full bleed.
+                 NativeOnboardingFlow(
+                     snapshot = onboardingState,
+                     performanceProfile = performanceProfile,
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPresentation.kt b/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPresentation.kt
+index 27e37d7..db69142 100644
+--- a/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPresentation.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPresentation.kt
+@@ -454,6 +454,14 @@ class NativeSettingsSession(
+         true
+     }
+ 
++    /** Updates host-owned preferences without replacing this runtime owner or opening its panel. */
++    fun adoptExternal(input: NativeSettingsInput) = synchronized(lock) {
++        retainedValues = NativeSettingsPresenter.present(revision.coerceAtLeast(0L), input).values
++        _state.value = _state.value.copy(values = if (_state.value.status == NativeSettingsStatus.Hidden) {
++            redactHidden(retainedValues)
++        } else retainedValues)
++    }
++
+     fun refresh(revision: Long, input: NativeSettingsInput): Boolean = synchronized(lock) {
+         if (revision != this.revision || _state.value.status != NativeSettingsStatus.Ready) return false
+         val presented = NativeSettingsPresenter.present(revision, input)
+@@ -653,22 +661,18 @@ class NativeSettingsSession(
+         // sync summaries do not: clear those from observable UI state while
+         // retaining them privately for the next explicit reopen.
+         _state.value = NativeSettingsSnapshot.hidden(revision).copy(
+-            values = retainedValues.copy(
+-                routingApiKeyConfigured = false,
+-                nwcConfigured = false,
+-                favoritesCount = 0,
+-                favoritePlaces = emptyList(),
+-                syncIdentityAvailable = false,
+-                syncBusy = false,
+-                syncPassphraseConfigured = false,
+-                customSyncRelay = null,
+-                lastSyncMillis = null,
+-                voicePreviewing = false,
+-            ),
++            values = redactHidden(retainedValues),
+         )
+         true
+     }
+ 
++    private fun redactHidden(values: NativeSettingsInput): NativeSettingsInput = values.copy(
++        routingApiKeyConfigured = false, nwcConfigured = false, favoritesCount = 0,
++        favoritePlaces = emptyList(), syncIdentityAvailable = false, syncBusy = false,
++        syncPassphraseConfigured = false, customSyncRelay = null, lastSyncMillis = null,
++        voicePreviewing = false,
++    )
++
+     private fun stringMutation(
+         revision: Long,
+         key: String,
+diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
+index 1916c4a..5d44862 100644
+--- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
++++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
+@@ -103,6 +103,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
+     /** Only read from lazy members and from `onCreate`, never while this class is being constructed. */
+     protected open val storeNames: NativeLiveStoreNames = NativeLiveStoreNames()
+     protected open val maximumScreenBrightness: Double = 1.0
++    protected open val voyagerMapParity: Boolean = false
+     // The GPS feed, the voice and the trip's host. Road-test makes them per Activity; the app keeps
+     // them for the whole process so a trip does not end with the screen.
+     private val runtime: NativeNavigationRuntime by lazy(LazyThreadSafetyMode.NONE) { obtainRuntime() }
+@@ -212,6 +213,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
+     private val journeyGateway by lazy(LazyThreadSafetyMode.NONE) {
+         NativeRoadTestJourneyGateway(
+             context = applicationContext,
++            voyagerMapParity = voyagerMapParity,
+             transport = httpClient,
+             routingConfiguration = ::routingConfiguration,
+             webSettings = ::loadWebSearch,
+@@ -249,8 +251,9 @@ open class NativeRoadTestActivity : ComponentActivity() {
+     }
+     protected val voiceGateway: NativeRoadTestVoiceGateway get() = runtime.voice
+     protected val hostCommands = NativeHostCommandBus()
++    protected open val allowLocalIdentity: Boolean = false
+     private val identityGateway by lazy(LazyThreadSafetyMode.NONE) {
+-        NativeRoadTestIdentityGateway(applicationContext, storeNames, bunkerRelayConnector)
++        NativeRoadTestIdentityGateway(applicationContext, storeNames, bunkerRelayConnector, allowLocalIdentity)
+             .also { it.openUrl = ::openApprovalPage }
+     }
+     private var amberRequestRevision = -1L
+@@ -435,13 +438,15 @@ open class NativeRoadTestActivity : ComponentActivity() {
+     @Composable
+     protected open fun RoadstrContent(
+         onHostChromeObscured: (Boolean) -> Unit = {},
++        hostSettings: app.roadstr.feature.settings.NativeSettingsInput? = null,
++        hostOnboardingCompleted: Boolean? = null,
+     ) {
+         // Read once, after the gate has opened: what an import wrote is what the first frame shows.
+         val nostrBridge = remember { buildNostr().also { nostr = it } }
+         val meshBridge = remember { buildMesh(nostrBridge).also { mesh = it } }
+         val initialFavorites = remember { favoritesStore.load() }
+-        val initialSettings = remember {
+-            uiPreferences.load().copy(
++        val initialSettings = remember(hostSettings) {
++            (hostSettings ?: uiPreferences.load()).copy(
+                 nwcConfigured = nwcPreferences.read("uri") != null,
+                 routingApiKeyConfigured = runCatching { routingKeyPreferences.read("api_key") }.getOrNull() != null,
+                 appVersion = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }
+@@ -491,7 +496,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
+             searchSpeechTranscript = speechTranscript,
+             onSearchSpeechRequested = ::launchSearchSpeech,
+             speechGateway = speechGateway,
+-            onboardingCompleted = onboardingPreferences.getBoolean("completed", false),
++            onboardingCompleted = hostOnboardingCompleted ?: onboardingPreferences.getBoolean("completed", false),
+             onOnboardingCompleted = {
+                 onboardingPreferences.edit().putBoolean("completed", true).apply()
+             },
+diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestFavoritesStore.kt b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestFavoritesStore.kt
+index 7068054..d418666 100644
+--- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestFavoritesStore.kt
++++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestFavoritesStore.kt
+@@ -15,6 +15,8 @@ class NativeRoadTestFavoritesStore(
+         keyAlias = names.alias("favorites"),
+     )
+ 
++    fun hasSavedState(): Boolean = preferences.read(KEY) != null
++
+     fun load(): List<NativeSavedPlace> = runCatching {
+         NativeSavedPlacesProtocol.decodeStoredFavorites(preferences.read(KEY))
+     }.getOrDefault(emptyList())

@@ -1,54 +1,44 @@
-# Speech recognition (Vosk)
+# Speech recognition & voice commands
 
-**Status: not implemented.** The interface exists, the model path is wired
-through settings, and the app degrades cleanly — but `VoskSttWrapper.listen`
-recognises nothing and says so rather than returning a plausible-looking empty
-result.
+Voyager keeps speech recognition strictly on-device — no audio is ever sent to
+a cloud recognizer.
 
-Voyager currently speaks and does not listen. Every voice action is reachable
-from a physical button or the touchscreen.
+## Current status (v1.6.0)
 
-## Why it is not shipped half-finished
+- **Parser & dispatcher (tested on JVM)**: `VoiceCommandParser` and
+  `VoiceCommandDispatcher` understand English and Italian driving commands and
+  dispatch them to real controllers:
+  - Music (`play`, `pause`, `next`, `previous`, `shuffle`)
+  - Podcasts (via the shared Media3 session)
+  - Weather (spoken current summary)
+  - Calls (answer / decline active call)
+  - Navigation via Roadstr's `NativeHostCommandBus` (`navigate home`,
+    `navigate to <place>`, `stop navigation`, nearby parking/charging, search)
+- **On-device recognition**: Roadstr 1.6.0 provides the ARM64 offline STT
+  engine (`libofflinestt_armv8.so` / `libofflinestt_dotprod.so`, checksum-verified
+  at build time), and Voyager also exposes the Vosk model download card in
+  **Settings → Voice** (checksum-verified downloads for English and Italian).
+  When no recognizer model is available, Voyager reports unavailability cleanly
+  without falling back to Google's generic system recognizer (enforced by
+  `0006-remove-google-fallbacks.patch`).
+- **Real-device boundary**: Microphone capture and live in-car speech
+  recognition still require physical-device verification (see
+  `docs/KNOWN_LIMITATIONS.md`).
 
-Vosk's small models are around 85% accurate in a moving car with road noise.
-That is a genuinely useful feature and a terrible thing to ship prematurely,
-because the missing 15% does not land as "sorry, I did not understand" — it
-lands as the car doing something the driver never asked for.
+## Commands supported by `VoiceCommandParser`
 
-The pieces that guard against that are already in place: a closed vocabulary of
-about a dozen commands (`VoiceCommandParser`), and a confidence floor of 0.6
-below which a recognised command is downgraded to "not understood" rather than
-executed. Both are covered by tests.
+English and Italian, with a confidence threshold and ambiguity guards (for
+example, `"navigate home"` requires exactly one `Home`/`Casa` saved place and
+a GPS fix):
 
-## What remains
-
-The part that cannot be written in Dart:
-
-1. Cross-compile `libvosk.so` for `arm64-v8a` and `armeabi-v7a`.
-2. Bundle it through `android/app/src/main/jniLibs`.
-3. Bind it with `dart:ffi`: a recogniser handle, a 16 kHz mono PCM feed, and a
-   JSON result pulled out at the end of each utterance.
-4. Run audio capture in an isolate. Feeding 16 000 samples a second through the
-   platform thread competes with map rendering for the same frame budget.
-5. Flip `_nativeBound` in `lib/plugins/voice/vosk_stt_wrapper.dart`.
-
-Models come from <https://alphacephei.com/vosk/models>. The small ones are
-around 50 MB per language; the large ones are far more accurate and far too
-slow on phone-class hardware for real-time use.
-
-## Commands the parser already understands
-
-English and Italian, matched as keywords rather than parsed as language:
-
-| Intent | English | Italian |
+| Intent | English examples | Italian examples |
 | --- | --- | --- |
-| Next track | "next track", "skip" | "brano successivo", "salta" |
-| Previous track | "previous track", "go back" | "brano precedente" |
-| Play | "play music", "play something" | "metti la musica" |
-| Pause | "pause", "stop the music" | "pausa", "ferma la musica" |
-| Show map | "show map", "navigation" | "mostra la mappa" |
-| Weather | "weather", "forecast" | "meteo", "previsioni" |
-
-Routing, telephony and message reading are parsed but answer "I cannot do that
-yet" — they need control surfaces that Roadstr and the phone bridge do not
-expose. Saying so is better than silently doing nothing.
+| Next track | `"next track"`, `"skip"` | `"brano successivo"`, `"salta"` |
+| Previous track | `"previous track"`, `"go back"` | `"brano precedente"` |
+| Play music | `"play music"`, `"play something"` | `"metti la musica"` |
+| Pause | `"pause"`, `"stop the music"` | `"pausa"`, `"ferma la musica"` |
+| Show map | `"show map"`, `"navigation"` | `"mostra la mappa"` |
+| Navigate home | `"navigate home"` | `"portami a casa"` |
+| Navigate to place | `"navigate to <place>"` | `"portami a <luogo>"` |
+| Stop navigation | `"stop navigation"` | `"ferma la navigazione"` |
+| Weather | `"weather"`, `"forecast"` | `"meteo"`, `"previsioni"` |

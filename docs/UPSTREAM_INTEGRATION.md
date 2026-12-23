@@ -2,51 +2,69 @@
 
 ## Integrated revision
 
-Voyager integrates Roadstr **1.2.3**, commit `043abd770ce6d3e6ac83be08dd727782b44ccc6d`. At the initial audit, upstream `main` was `9cb5352905358be586bdfa701efc296469f63a47` and differed from the tag only in F-Droid metadata. The stable production commit, not moving `main`, is the build input.
+Voyager integrates **Roadstr 1.6.0**, commit `2811ac9ceb8df2ffb141105bca46eb0e517109f6`. The stable release tag commit — never a moving branch — is the build input.
 
-`roadstr-integration/upstream.properties` is the authoritative pin. The upstream mirror is `.roadstr-native/`, which is generated and gitignored.
+`roadstr-integration/upstream.properties` is the authoritative pin. The upstream mirror is `.roadstr-native/`, which is generated and gitignored (and can be overridden for CI or dry-run builds via `ROADSTR_NATIVE_MIRROR`).
 
 ## Integration shape
 
-The local `:roadstr-integration` Android library build points at the pinned `.roadstr-native` source trees. It compiles Roadstr's real native `core`, `feature`, and `service` sources, resources, assets, MapLibre renderer, voice runtime, offline package support, and application gateways. Voyager adds the production navigation/foreground runtime from the same pinned revision. Roadstr's own application build files are not modified.
+The local `:roadstr-integration` Android library build points at the pinned `.roadstr-native` source trees. It compiles Roadstr's real native `core`, `feature`, and `service` sources (including `watchmap`, `transit`, `offline`, `nostr`, `meshcore`, `speech`), resources, assets, MapLibre renderer, voice runtime, and application gateways. Roadstr's own Gradle files are not modified.
 
-Small patches under `patches/roadstr-native/` provide only:
+The 11 patches under `patches/roadstr-native/` are split cleanly into two tiers:
 
-1. public/protected embedding hooks for the existing activity and runtime;
-2. inclusion of the production guidance runtime in the Flutter-free source graph;
-3. API visibility adjustments required for reuse;
-4. an optional host-provided screen-brightness ceiling, defaulting to upstream's existing behavior and set to 0.75 by Voyager;
-5. an optional host command bus for stop, saved-place navigation, search, and nearby category search, executed by the existing shell coordinator, plus ambient host speech on the existing voice queue.
+- **`0001`–`0006` (upstream-ready embedding & privacy primitives)**:
+  1. reusable library/runtime hooks and production guidance holder;
+  2. speech gateway embedding;
+  3. optional host screen-brightness ceiling (Voyager defaults `min_brightness` to `0.0` so system brightness stays untouched);
+  4. one-slot host navigation command bus (`NativeHostCommandBus`) + ambient host speech queue;
+  5. full-screen chrome clearance callback;
+  6. removal of Google/Startpage search and generic system recognizer fallbacks.
+- **`0007`–`0011` (disjoint Voyager integration & parity layers)**:
+  7. voice preview and Kokoro mixed-precision ONNX 1.23 graph-optimization fix;
+  8. search ranking/history, multi-stop planner, place title priority, and active-navigation waypoints;
+  9. optional local `nsec` identity alongside Amber, public reporter profiles, enriched report history, inbox, and road-event/Nostr dialogs;
+  10. Voyager map chrome, home bar, theme-tinted compass, HUD/ZTL clearance, and modal parking sheets;
+  11. host live preferences bridge, dark-tile / solar `SunCalc` auto-dark switching, and shell hooks.
 
-They do not replace routing, navigation, protocols, search, storage, or feature logic. Any broader modularization should be proposed upstream independently.
+Because `0007`–`0011` touch disjoint file sets and carry standard `diff --git` headers, Git 3-way rebase handles upstream updates with minimal manual conflict resolution.
 
-## Updating
+## Verifying, checking, and updating
 
-Run:
+Prepare the pinned revision, verify patches, test, and build:
 
 ```bash
-tools/update_roadstr.sh
+bash tools/update_roadstr.sh
 ```
 
-The updater:
+Offline integrity verification (patches + all 9 bundled native `.so`/asset SHA-256 checksums + byte-for-byte mirror check):
 
-1. reads the repository URL and full commit SHA from the pin;
-2. creates or resets only the marked, generated mirror;
-3. fetches and checks out that exact revision;
-4. verifies the resulting `HEAD` byte for byte;
-5. checks and applies every integration patch, failing loudly on drift;
-6. runs Roadstr integration compilation, Voyager JVM tests, and the debug APK build.
+```bash
+python3 tools/roadstr_upstream.py verify
+```
 
-Do not edit `.roadstr-native/` manually. Changes intended for upstream must be isolated as commits/patches and reviewed separately. Do not move the pin until the complete update run is green and the parity matrix has been reviewed for upstream changes.
+Check whether a newer Roadstr release tag exists, dry-run direct apply and 3-way rebase, check Kotlin source-set drift, and check native `.so` SHA-256s without touching `.roadstr-native/`:
 
-For a quick local verification without changing the pin, use the same script; reproducibility comes from the SHA, not from a branch name.
+```bash
+python3 tools/roadstr_upstream.py check
+```
+
+Rebase all patches onto a new Roadstr release tag using Git 3-way merge and export refreshed patches + `upstream.properties`:
+
+```bash
+python3 tools/roadstr_upstream.py rebase --target v1.x.y --export
+```
+
+If a rebase pauses on a conflict, resolve the conflict in the printed workdir, run `git add <files> && git rebase --continue`, and export with:
+
+```bash
+python3 tools/roadstr_upstream.py export --workdir <dir> --version v1.x.y
+```
+
+## Automated CI monitoring
+
+- `.github/workflows/native-android.yml` builds and tests every push/PR cleanly from `tools/update_roadstr.sh`.
+- `.github/workflows/check-roadstr-upstream.yml` runs weekly (and on manual `workflow_dispatch`), checks for newer Roadstr release tags, runs candidate Gradle compile + JVM tests whenever patches and checksums are clean, and opens or updates a single deduplicated tracking issue when a new release is available.
 
 ## Compatibility failure policy
 
-A patch conflict, removed public type, changed storage contract, resource failure, test failure, or APK failure blocks the update. Never skip a patch, exclude a failing feature, or silently fall back to an older source file to make the build green.
-
-The CI upstream-compatibility workflow performs the same clean mirror/patch/build sequence. Release workflows must use the checked-in pin and must not fetch `main` opportunistically.
-
-## Upstream documentation caveat
-
-Some files under `docs/kotlin-rewrite/` preserve historical milestones and contradict the current production README/source. Audits must inspect the selected source revision and release changelog. Documentation alone is not runtime evidence.
+A patch conflict, removed public type, native binary checksum mismatch, source-set mismatch, test failure, or APK failure blocks the update. Never skip a patch, drop a checksum check, or silently fall back to an older source file to make a build green.

@@ -15,6 +15,29 @@ data class VoyagerPreferencesState(
     val native: NativeSettingsInput = NativeSettingsInput(),
 )
 
+internal object VoyagerInitialSettingsPolicy {
+    fun seedIfNeeded(
+        current: NativeSettingsInput,
+        country: String,
+        hasImperial: Boolean,
+        hasSpeedometer: Boolean,
+        hasMinBrightness: Boolean,
+        brightnessDefaultApplied: Boolean,
+    ): NativeSettingsInput? {
+        val seedImperial = !hasImperial
+        val seedSpeedometer = !hasSpeedometer
+        val seedBrightness = !hasMinBrightness ||
+            (!brightnessDefaultApplied &&
+                current.minimumBrightness == NativeSettingsInput.DEFAULT_MINIMUM_BRIGHTNESS)
+        if (!seedImperial && !seedSpeedometer && !seedBrightness) return null
+        return current.copy(
+            imperialUnits = if (seedImperial) country == "US" else current.imperialUnits,
+            speedometerStyle = if (seedSpeedometer) NativeSpeedometerStyle.Minimal else current.speedometerStyle,
+            minimumBrightness = if (seedBrightness) 0.0 else current.minimumBrightness,
+        )
+    }
+}
+
 /** Non-secret Voyager preferences; map settings retain Roadstr's single owner. */
 class VoyagerPreferences(context: Context) : Closeable {
     private val app = context.applicationContext
@@ -26,17 +49,20 @@ class VoyagerPreferences(context: Context) : Closeable {
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> _state.value = read() }
 
     init {
-        // Same seed-once rule as Flutter: region selects units, and Voyager defaults to Minimal speedometer.
-        val seedImperial = !roadstr.contains("imperial")
-        val seedSpeedometer = !roadstr.contains("speedometer")
-        if (seedImperial || seedSpeedometer) {
-            val current = native.load()
-            native.save(
-                current.copy(
-                    imperialUnits = if (seedImperial) app.resources.configuration.locales[0].country == "US" else current.imperialUnits,
-                    speedometerStyle = if (seedSpeedometer) NativeSpeedometerStyle.Minimal else current.speedometerStyle,
-                ),
-            )
+        // Same seed-once rule as Flutter: region selects units, Voyager defaults to Minimal
+        // speedometer, and leaves system screen brightness untouched unless explicitly changed.
+        val brightnessDefaultApplied = host.getBoolean(KEY_BRIGHTNESS_DEFAULT_OFF, false)
+        val seeded = VoyagerInitialSettingsPolicy.seedIfNeeded(
+            current = native.load(),
+            country = app.resources.configuration.locales[0].country,
+            hasImperial = roadstr.contains("imperial"),
+            hasSpeedometer = roadstr.contains("speedometer"),
+            hasMinBrightness = roadstr.contains("min_brightness"),
+            brightnessDefaultApplied = brightnessDefaultApplied,
+        )
+        if (seeded != null) native.save(seeded)
+        if (!brightnessDefaultApplied) {
+            host.edit().putBoolean(KEY_BRIGHTNESS_DEFAULT_OFF, true).apply()
         }
         host.registerOnSharedPreferenceChangeListener(listener)
         roadstr.registerOnSharedPreferenceChangeListener(listener)
@@ -49,5 +75,9 @@ class VoyagerPreferences(context: Context) : Closeable {
     override fun close() {
         host.unregisterOnSharedPreferenceChangeListener(listener)
         roadstr.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
+    companion object {
+        private const val KEY_BRIGHTNESS_DEFAULT_OFF = "voyager_brightness_default_off_v1"
     }
 }

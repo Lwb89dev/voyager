@@ -1,26 +1,40 @@
 # Testing
 
-## JVM
+## JVM unit tests
 
-From `android/`, after `tools/update_roadstr.sh --prepare-only`:
+From `android/`, after `bash tools/update_roadstr.sh --prepare-only`:
 
 ```bash
 ./gradlew :app:testDebugUnitTest
 ```
 
-`tools/update_roadstr.sh` without `--prepare-only` runs the same tests and then assembles the debug APK.
+`bash tools/update_roadstr.sh` runs the same 158 JVM unit tests and assembles the debug APKs.
 
-These tests cover plugin lifecycle, the voice parser and dispatcher, podcast feed limits, weather hazards, the legacy Hive fixture, and the host-command bus. They do not drive a phone, a GPS fix, or a speaker.
+The suite covers:
+- Plugin lifecycle and concurrent failure isolation.
+- Music clients (Navidrome Subsonic auth, Jellyfin REST, MediaStore compilations/folders), Media3 queue/3-second previous-track restart, and 5-band equalizer curves.
+- Podcast directory, bounded XXE-safe RSS/Atom parser, offline cache, and resume position logic.
+- Weather Open-Meteo rounding, hazard classification, and fresh/stale cache behavior.
+- Voice command parser, dispatcher, and Roadstr `NativeHostCommandBus` routing.
+- Phone call state and separate SMS/notification preview consent + 10-message cap.
+- Solar night dimming (`SunCalc`) and initial brightness/preference defaults (`BRIGHTNESS_OVERRIDE_NONE`).
+- Legacy encrypted Hive 2.2.3 migration (v3: preferences, music drafts, folders, EQ, podcasts, favorites, history, parking, identity).
 
-## What is not claimed
+## Upstream patch & artifact checks
 
-A green JVM run is not a device result. The checks that still need a phone or a head unit are listed in `docs/KNOWN_LIMITATIONS.md` and in the verification section of `docs/migration/FEATURE_PARITY_MATRIX.md`.
+```bash
+python3 tools/roadstr_upstream.py verify   # verifies all 11 patches + 9 native asset SHA-256s
+bash tools/check_no_google.sh <apk>        # verifies built APK contains no Play Services / Firebase
+```
 
-Do not treat an upstream Roadstr device note as a Voyager result. The integration test is Voyager's own APK.
+## What is not claimed by JVM or emulator checks
+
+A green JVM or headless emulator run is not a physical-device result. Hardware and production checks that still require a phone or head unit are tracked explicitly in `docs/KNOWN_LIMITATIONS.md`.
 
 ## Before a release
 
-1. `tools/update_roadstr.sh` on a clean tree.
-2. Install a signed release APK over an installed Voyager `0.2.4` and confirm the legacy import.
-3. Walk the device list in `docs/KNOWN_LIMITATIONS.md`.
-4. Confirm the APK does not contain the Flutter engine.
+1. `bash tools/update_roadstr.sh` on a clean tree.
+2. `python3 tools/roadstr_upstream.py verify`.
+3. `./gradlew :app:testDebugUnitTest :app:assembleRelease` with `android/key.properties`.
+4. Run `bash tools/check_no_google.sh` on the release APK and confirm no Flutter engine or Play Services classes are present.
+5. Verify signed in-place upgrade and real-device items listed in `docs/KNOWN_LIMITATIONS.md`.

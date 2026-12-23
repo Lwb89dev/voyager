@@ -5,7 +5,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val upstream = rootDir.parentFile.resolve(".roadstr-native")
+val upstream = System.getenv("ROADSTR_NATIVE_MIRROR")
+    ?.takeIf(String::isNotBlank)
+    ?.let(::File)
+    ?: rootDir.parentFile.resolve(".roadstr-native")
 
 android {
     namespace = "app.roadstr"
@@ -52,6 +55,7 @@ android {
                     upstream.resolve("android/app/src/main/kotlin/app/roadstr/service/search"),
                     upstream.resolve("android/app/src/main/kotlin/app/roadstr/service/speech"),
                     upstream.resolve("android/app/src/main/kotlin/app/roadstr/service/transit"),
+                    upstream.resolve("android/app/src/main/kotlin/app/roadstr/service/watchmap"),
                 ).map(File::getAbsolutePath),
             )
             res.directories.add(upstream.resolve("android/app/src/main/res").absolutePath)
@@ -109,8 +113,8 @@ val bundledNativeChecksums = mapOf(
     "android/app/src/main/jniLibs/armeabi-v7a/libespeak-ng.so" to "ee42b95d2e91dc8be72df2711007a6fb711c0cde3dc25e88ec2b300e38d6c65b",
     "android/app/src/main/jniLibs/x86_64/libespeak-ng.so" to "0078c57e5a0e15b5fcde9235f84a93ed9e4e49348851d07dadb157eee0edffef",
     "android/app/src/main/jniLibs/arm64-v8a/libc++_shared.so" to "e69496a4aeb51ebe61d0775ae9fefc76eee640f12317aa5174da67e5d4ec8fd6",
-    "android/app/src/main/jniLibs/arm64-v8a/libofflinestt_armv8.so" to "dda2250ae4b23541b0081a0db90d65fa1b208ed1d8a3195ec7a4dfdb43924e69",
-    "android/app/src/main/jniLibs/arm64-v8a/libofflinestt_dotprod.so" to "91fa13dc428599a18d13858ebbd69d2237e205d026cf336baa8dcb25ac802888",
+    "android/app/src/main/jniLibs/arm64-v8a/libofflinestt_armv8.so" to "18830b39b201984963751a4984b248a365363de03af2a4750d278a7c2e074902",
+    "android/app/src/main/jniLibs/arm64-v8a/libofflinestt_dotprod.so" to "b1ea00a45ec655b65fdb7aeefe83b2310cb0820f34a09069181293130238fdee",
     "android/app/src/main/jniLibs/arm64-v8a/libofflinestt_cpu_probe.so" to "d69225d765cf9ffffe8cad25b6d27805e679ee4623707003ccd299eddfbf5984",
     "assets/espeak-ng-data.tar.gz" to "ecf9859bd233a19830c0cb048dc2c2f5162a2e4ab2de637cd2f2fabeb63ad84b",
     "android/app/src/main/assets/offline_catalog/geonames-cities15000.tsv.gz" to "0507efa5d7f3e4abd0f72d645b64b25194a33dfaa468c198da59509b2cb8b665",

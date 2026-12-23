@@ -1,7 +1,8 @@
 diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
+index 20250a9..b67d012 100644
 --- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
 +++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
-@@ -137,7 +137,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
+@@ -138,7 +138,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
              ),
          )
      }
@@ -10,7 +11,7 @@ diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadT
      private var pendingSpeechLanguage: String? = null
      private val microphonePermission = registerForActivityResult(
          ActivityResultContracts.RequestPermission(),
-@@ -240,7 +240,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
+@@ -245,7 +245,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
      private val bunkerRelayConnector by lazy(LazyThreadSafetyMode.NONE) {
          NativePersistentRelayConnector(OkHttpRelayConnector())
      }
@@ -19,7 +20,7 @@ diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadT
      private val identityGateway by lazy(LazyThreadSafetyMode.NONE) {
          NativeRoadTestIdentityGateway(applicationContext, storeNames, bunkerRelayConnector)
              .also { it.openUrl = ::openApprovalPage }
-@@ -547,7 +547,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
+@@ -554,7 +554,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
  
      /** The listening card, drawn over the whole shell while the offline recogniser is working. */
      @Composable

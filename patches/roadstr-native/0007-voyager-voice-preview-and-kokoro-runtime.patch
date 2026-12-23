@@ -1,6 +1,8 @@
+diff --git a/android/app/src/main/kotlin/app/roadstr/feature/voice/NativeVoiceGateway.kt b/android/app/src/main/kotlin/app/roadstr/feature/voice/NativeVoiceGateway.kt
+index 193f48e..81fbf1b 100644
 --- a/android/app/src/main/kotlin/app/roadstr/feature/voice/NativeVoiceGateway.kt
 +++ b/android/app/src/main/kotlin/app/roadstr/feature/voice/NativeVoiceGateway.kt
-@@ -25,6 +25,8 @@
+@@ -25,6 +25,8 @@ interface NativeVoiceGateway : Closeable {
          volume: Double,
      )
  
@@ -9,9 +11,11 @@
      fun downloadAssets()
      fun prewarmStart() = Unit
      fun announceStart()
+diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestVoiceGateway.kt b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestVoiceGateway.kt
+index f783aaa..74f949a 100644
 --- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestVoiceGateway.kt
 +++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestVoiceGateway.kt
-@@ -74,6 +74,7 @@
+@@ -74,6 +74,7 @@ class NativeRoadTestVoiceGateway(context: Context) : NativeVoiceGateway {
      private var volume = 1.0
      private var muted = false
      private var playbackJob: Job? = null
@@ -19,7 +23,7 @@
      private var downloadJob: Job? = null
  
      override val state: StateFlow<NativeVoiceRuntimeSnapshot> = _state.asStateFlow()
-@@ -185,12 +186,53 @@
+@@ -185,12 +186,53 @@ class NativeRoadTestVoiceGateway(context: Context) : NativeVoiceGateway {
          return true
      }
  
@@ -73,7 +77,7 @@
          guidance.stop()
          playbackJob?.cancel()
          playbackJob = null
-@@ -222,6 +264,8 @@
+@@ -222,6 +264,8 @@ class NativeRoadTestVoiceGateway(context: Context) : NativeVoiceGateway {
      private fun handle(directive: NativeVoiceDirective) {
          when (directive) {
              is NativeVoiceDirective.Start -> {
@@ -82,3 +86,14 @@
                  if (directive.interruptCurrent) playbackJob?.cancel()
                  playbackJob = scope.launch {
                      play(directive.utterance.id, directive.utterance.text)
+@@ -550,6 +594,10 @@ private class NativeRoadTestNeuralVoiceEngine(
+         try {
+             options.setIntraOpNumThreads(4)
+             options.addXnnpack(mapOf("intra_op_num_threads" to "4"))
++            if (model.name == "model_q8f16.onnx") {
++                // Avoid the ORT 1.23 graph-optimization crash observed with this mixed-precision model.
++                options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
++            }
+             return environment.createSession(model.path, options).also {
+                 session = it
+                 sessionPath = model.path

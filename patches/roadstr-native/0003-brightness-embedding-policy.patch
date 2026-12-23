@@ -1,8 +1,8 @@
 diff --git a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
-index dcaeab6..1fdd658 100644
+index 99e8391..297edb6 100644
 --- a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
 +++ b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
-@@ -352,6 +352,7 @@ fun NativeRoadstrShell(
+@@ -356,6 +356,7 @@ fun NativeRoadstrShell(
      onLocationIntervalChanged: (Long) -> Unit = {},
      performanceDiagnosticsEnabled: Boolean = false,
      onPerformanceDiagnostic: (String) -> Unit = {},
@@ -10,16 +10,16 @@ index dcaeab6..1fdd658 100644
      identityGateway: NativeIdentityGateway? = null,
      onAmberLogin: (Long) -> Unit = {},
      onOpenExternal: (String) -> Unit = {},
-@@ -1320,7 +1321,7 @@ fun NativeRoadstrShell(
+@@ -1372,7 +1373,7 @@ fun NativeRoadstrShell(
          // Screen-wake and brightness-floor policy, same as the Flutter map screens.
          val wantsScreenOn = settingsState.values.keepScreenOnAlways ||
              ((activeNavigationState.active || transitNavigationState.active) && settingsState.values.keepScreenOn)
 -        val brightnessFloor = settingsState.values.minimumBrightness
 +        val brightnessFloor = settingsState.values.minimumBrightness.coerceAtMost(maximumScreenBrightness)
          DisposableEffect(wantsScreenOn, brightnessFloor) {
-             val window = (context as? Activity)?.window
+             val window = hostActivity?.window
              if (window != null) {
-@@ -2384,6 +2385,7 @@ fun NativeRoadstrShell(
+@@ -2447,6 +2448,7 @@ fun NativeRoadstrShell(
                  )
                  NativeSettingsPanel(
                      snapshot = settingsState,
@@ -27,7 +27,7 @@ index dcaeab6..1fdd658 100644
                      onAction = { revision, action ->
                          when (action) {
                              NativeSettingsUiAction.Close -> settingsSession.hide(revision)
-@@ -2410,7 +2412,10 @@ fun NativeRoadstrShell(
+@@ -2473,7 +2475,10 @@ fun NativeRoadstrShell(
                                  settingsSession.updatePerformanceProfile(revision, action.value)
                              }
                              is NativeSettingsUiAction.BrightnessChanged -> {
@@ -40,10 +40,10 @@ index dcaeab6..1fdd658 100644
                              is NativeSettingsUiAction.TileUrlChanged -> {
                                  settingsSession.updateMapTileUrl(revision, action.value)
 diff --git a/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPanel.kt b/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPanel.kt
-index 152f2eb..541e4b1 100644
+index 14ff556..855a562 100644
 --- a/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPanel.kt
 +++ b/android/app/src/main/kotlin/app/roadstr/feature/settings/NativeSettingsPanel.kt
-@@ -170,6 +170,7 @@ fun NativeSettingsPanel(
+@@ -171,6 +171,7 @@ fun NativeSettingsPanel(
      snapshot: NativeSettingsSnapshot,
      onAction: (Long, NativeSettingsUiAction) -> Unit,
      modifier: Modifier = Modifier,
@@ -51,21 +51,23 @@ index 152f2eb..541e4b1 100644
      /** Whether web results are switched on and pointed at an instance; the web screen holds the rest. */
      webSearchActive: Boolean = false,
  ) {
-@@ -216,5 +216,6 @@
+@@ -217,6 +218,7 @@ fun NativeSettingsPanel(
+                 item {
                      MapSection(
                          values = values,
 +                        maximumScreenBrightness = maximumScreenBrightness,
                          overlaysExpanded = overlaysExpanded,
                          onToggleOverlays = { overlaysExpanded = !overlaysExpanded },
                          onAction = { onAction(revision, it) },
-@@ -456,5 +457,6 @@
+@@ -467,6 +469,7 @@ private fun VisibilitySection(values: NativeSettingsInput, onAction: (NativeSett
+ @Composable
  private fun MapSection(
      values: NativeSettingsInput,
 +    maximumScreenBrightness: Double,
      overlaysExpanded: Boolean,
      onToggleOverlays: () -> Unit,
      onAction: (NativeSettingsUiAction) -> Unit,
-@@ -475,18 +476,19 @@ private fun MapSection(
+@@ -487,18 +490,19 @@ private fun MapSection(
              R.string.native_settings_keep_screen_always_desc,
              values.keepScreenOnAlways,
          ) { onAction(NativeSettingsUiAction.BooleanChanged(NativeSettingsBooleanKey.KeepScreenOnAlways, it)) }
@@ -92,10 +94,10 @@ index 152f2eb..541e4b1 100644
              title = stringResource(R.string.native_settings_road_overlays),
              expanded = overlaysExpanded,
 diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
-index 3ca7e98..67ad68c 100644
+index b67d012..c9d7352 100644
 --- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
 +++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
-@@ -100,6 +100,7 @@ import kotlinx.coroutines.launch
+@@ -101,6 +101,7 @@ import kotlinx.coroutines.launch
  open class NativeRoadTestActivity : ComponentActivity() {
      /** Only read from lazy members and from `onCreate`, never while this class is being constructed. */
      protected open val storeNames: NativeLiveStoreNames = NativeLiveStoreNames()
@@ -103,7 +105,7 @@ index 3ca7e98..67ad68c 100644
      // The GPS feed, the voice and the trip's host. Road-test makes them per Activity; the app keeps
      // them for the whole process so a trip does not end with the screen.
      private val runtime: NativeNavigationRuntime by lazy(LazyThreadSafetyMode.NONE) { obtainRuntime() }
-@@ -464,6 +465,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
+@@ -470,6 +471,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
          val speechTranscript by searchSpeechTranscript.collectAsStateWithLifecycle()
          NativeRoadstrShell(
              mode = shellMode,

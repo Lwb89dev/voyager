@@ -108,10 +108,10 @@ index 0000000..626dfb5
 +    }
 +}
 diff --git a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
-index 1fdd658..671e1f2 100644
+index 297edb6..f46e24f 100644
 --- a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
 +++ b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
-@@ -402,6 +402,9 @@ fun NativeRoadstrShell(
+@@ -406,6 +406,9 @@ fun NativeRoadstrShell(
      /** Latest explicit JSON destination delivered by the Android launcher. */
      externalDestinationRequest: NativeExternalDestinationRequest? = null,
      onExternalDestinationConsumed: (Long) -> Unit = {},
@@ -121,7 +121,7 @@ index 1fdd658..671e1f2 100644
  ) {
      val settingsSession = remember(initialSettings) { NativeSettingsSession(initialSettings) }
      val settingsState by settingsSession.state.collectAsState()
-@@ -2051,6 +2054,135 @@ fun NativeRoadstrShell(
+@@ -2116,6 +2119,135 @@ fun NativeRoadstrShell(
                  }
              }
          }
@@ -278,7 +278,7 @@ index d287203..193f48e 100644
      fun stop()
  }
 diff --git a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
-index 67ad68c..0906150 100644
+index c9d7352..6003602 100644
 --- a/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
 +++ b/native-android/app/src/main/kotlin/app/roadstr/roadtest/NativeRoadTestActivity.kt
 @@ -37,6 +37,7 @@ import app.roadstr.core.discovery.web.WebDiscoverySettingsCodec
@@ -289,7 +289,7 @@ index 67ad68c..0906150 100644
  import app.roadstr.feature.home.NativeRoadstrShell
  import app.roadstr.feature.home.NativeShellGpsPhase
  import app.roadstr.feature.home.NativeShellMode
-@@ -242,6 +243,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
+@@ -247,6 +248,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
          NativePersistentRelayConnector(OkHttpRelayConnector())
      }
      protected val voiceGateway: NativeRoadTestVoiceGateway get() = runtime.voice
@@ -297,7 +297,7 @@ index 67ad68c..0906150 100644
      private val identityGateway by lazy(LazyThreadSafetyMode.NONE) {
          NativeRoadTestIdentityGateway(applicationContext, storeNames, bunkerRelayConnector)
              .also { it.openUrl = ::openApprovalPage }
-@@ -463,6 +465,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
+@@ -469,6 +471,7 @@ open class NativeRoadTestActivity : ComponentActivity() {
          }
          val externalDestinationRequest by externalDestinationInbox.requests.collectAsStateWithLifecycle()
          val speechTranscript by searchSpeechTranscript.collectAsStateWithLifecycle()
@@ -305,7 +305,7 @@ index 67ad68c..0906150 100644
          NativeRoadstrShell(
              mode = shellMode,
              maximumScreenBrightness = maximumScreenBrightness,
-@@ -542,6 +545,8 @@ open class NativeRoadTestActivity : ComponentActivity() {
+@@ -549,6 +552,8 @@ open class NativeRoadTestActivity : ComponentActivity() {
                  val consumed = externalDestinationInbox.consume(it)
                  debugDiagnostic("RoadstrDestination", "destination delivered to planner; consumed=$consumed")
              },
