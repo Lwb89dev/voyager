@@ -4,7 +4,7 @@ Audit date: 2026-10-27. This matrix describes audited source, not completion cla
 
 Runtime follow-up: the [2026-12-14 emulator audit](EMULATOR_PARITY_AUDIT_2026-12-14.md) compares built Flutter and Kotlin APKs. It found and corrected dashboard/import blockers and records remaining functional and visual differences. The port is not at 1:1 parity.
 
-Implementation update: the later coding and emulator checks are recorded in [PARITY_PROGRESS.md](PARITY_PROGRESS.md), through the completed emulator/JVM UI and UX parity pass and Roadstr `v1.6.0` rebase on December 23, 2026 (Voyager `1.6.0` / `versionCode 7`, 11 consolidated Roadstr patches, 158 passing JVM tests, portrait/landscape EN/IT side-by-side emulator comparisons). Its dated checkpoints supersede pending statuses in this original audit table; physical-device-only checks remain tracked separately in [KNOWN_LIMITATIONS.md](../KNOWN_LIMITATIONS.md).
+Implementation update: the later coding and emulator checks are recorded in [PARITY_PROGRESS.md](PARITY_PROGRESS.md), through the completed emulator/JVM UI and UX parity pass and Roadstr `v1.6.0` rebase on December 23, 2026 (Voyager `1.6.0` / `versionCode 2007`, 11 consolidated Roadstr patches, 158 passing JVM tests, portrait/landscape EN/IT side-by-side emulator comparisons). Its dated checkpoints supersede pending statuses in this original audit table; physical-device-only checks remain tracked separately in [KNOWN_LIMITATIONS.md](../KNOWN_LIMITATIONS.md).
 
 ## Baselines and status vocabulary
 

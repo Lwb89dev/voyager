@@ -46,9 +46,9 @@ After preparing `.roadstr-native/`, from `android/`:
 | | |
 | --- | --- |
 | Application ID | `com.voyager.voyager` |
-| versionCode | `7` |
+| versionCode | `2007` |
 | versionName | `1.6.0` (aligned with integrated Roadstr `1.6.0`) |
 | minSdk / targetSdk | `26` / `36` |
 | Roadstr pin | `roadstr-integration/upstream.properties` |
 
-`com.voyager.voyager` and `versionCode 7` stay directly on the upgrade path from Flutter `0.2.4+6`.
+`com.voyager.voyager` and `versionCode 2007` stay directly on the upgrade path from Flutter `0.2.4+6`.

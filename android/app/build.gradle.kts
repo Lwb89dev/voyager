@@ -30,7 +30,7 @@ android {
         applicationId = "com.voyager.voyager"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
+        versionCode = 2007
         versionName = "1.6.0"
     }
 

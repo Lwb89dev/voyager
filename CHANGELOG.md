@@ -9,7 +9,7 @@ Starting with **v1.6.0**, Voyager aligns its version number directly with the in
 Native Kotlin and Jetpack Compose release, aligned to **Roadstr v1.6.0** (`2811ac9ceb8df2ffb141105bca46eb0e517109f6`).
 
 ### Highlights
-- **Full native Kotlin / Jetpack Compose rewrite** replacing Flutter while preserving application ID (`com.voyager.voyager`), release signing, and upgrade continuity (`versionCode 7`, upgrading from Flutter `0.2.4+6`).
+- **Full native Kotlin / Jetpack Compose rewrite** replacing Flutter while preserving application ID (`com.voyager.voyager`), release signing, and upgrade continuity (`versionCode 2007`, upgrading from Flutter `0.2.4+6`).
 - **Integrated Roadstr 1.6.0** via `:roadstr-integration` and 11 consolidated, reproducible patches (`0001`–`0011`):
   - Native MapLibre GL rendering with light/dark themes, solar `SunCalc` auto-dark switching, draw-phase compass rotation, altitude badge, and full-bleed portrait/landscape dashboard chrome.
   - OSRM, GraphHopper, OpenRouteService, and offline Valhalla routing, multi-stop planner, intermediate waypoints during active navigation, motorway U-turn prevention (`RerouteUTurnPolicy`), transit planning/guidance, and watch-map support (`service/watchmap`).
