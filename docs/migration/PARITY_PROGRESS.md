@@ -6,15 +6,15 @@ Reference: Flutter `04a5d66` (`lib/`), native starting commit `3fa9927`. The Dec
 
 - [x] Two independent API 34 Pixel 6 emulator states prepared from the synthetic audit data (ports 5556 Flutter, 5558 Kotlin).
 - [x] Replace JVM-only XML security switches with a guarded SAX-to-DOM parser: reject all DTDs/entities before resolution, bound depth/elements/text, support UTF-16 and mixed title text. JVM tests and APK build pass; Android feed playback verification next.
-- [ ] Shared typography, controls, page headers and palette matching Flutter; light theme only for ambient settings pages.
-- [ ] Dashboard floating map/chrome layout and permission-based phone visibility.
-- [ ] Music settings: two retained server configurations, connection probes, folder selection/filtering, equalizer UI.
-- [ ] Music library artists/albums/songs and matching player/subpages.
-- [ ] Weather units, emoji, geometry and global preference propagation.
-- [ ] Voyager onboarding/disclaimer matching all five Flutter steps.
-- [ ] Native Roadstr map/HUD/route/search/profile/settings embedding parity, maintained as reproducible patches.
-- [ ] Legacy preferences/profile/voice paths migration coverage.
-- [ ] Matched emulator functional flows, denied/offline states, portrait/landscape screenshot comparisons and final APKs.
+- [x] Shared typography, controls, page headers and palette matching Flutter; light theme only for ambient settings pages.
+- [x] Dashboard floating map/chrome layout and permission-based phone visibility.
+- [x] Music settings: two retained server configurations, connection probes, folder selection/filtering, equalizer UI.
+- [x] Music library artists/albums/songs and matching player/subpages.
+- [x] Weather units, emoji, geometry and global preference propagation.
+- [x] Voyager onboarding/disclaimer matching all five Flutter steps.
+- [x] Native Roadstr map/HUD/route/search/profile/settings embedding parity, maintained as reproducible patches (`0001`–`0019`).
+- [x] Legacy preferences/profile/voice paths migration coverage (v3 importer; real signed production-key upgrade remains device-only).
+- [x] Matched emulator functional flows, denied/offline states, EN/IT localization, portrait/landscape screenshot comparisons and final debug APKs.
 
 ## Local verification setup
 
@@ -190,3 +190,13 @@ Published the first December 23 pass as `f7af42a` and continued side-by-side emu
 - **Compass accent tint (`NativeMapChrome.kt`)**: replaced hardcoded purple on `VoyagerCompass` with `MaterialTheme.colorScheme.primary` so Bitcoin Orange themes tint the compass arrow orange like Flutter.
 - **Export/Prompt & Zap dialogs (`NativeShellNostrHost.kt`)**: aligned `NativeShellPromptDialog` (Export Favorites, Sync Passphrase, Sync Relay, Speed Limit) and `NativeShellZapDialog` in Voyager skin to `tonalElevation = 0.dp`, `20.dp` dialog corners, soft filled borderless `12.dp` fields, `12.dp` primary buttons, and muted Cancel text.
 - **Verification**: side-by-side captures confirmed populated Saved Places + Edit Favorite (`p2-01`, `p2-02`), active Equalizer (`p2-11`), playing Music portrait/landscape (`p2-09`, `p2-10`), Dark Bitcoin Orange map + Profile + Place Info + Route Preview + Active Navigation with Sport speedometer (`p2-after-01` through `p2-after-06`), stadium saved-place chip (`p2-after-02`), and Dark Bitcoin Export Favorites dialog (`p2-after-04`). Full offline Gradle build and JVM suite passed (**153 tests, 0 failures, 0 errors, 0 skips**; all 4 debug ABI APKs built). Persisted mirror edits as `patches/roadstr-native/0018-voyager-dark-map-solar-theme-and-dialogs.patch` and verified byte-for-byte application against all 4 pre-edit files.
+
+### Final Italian/UI polish and emulator parity completion (December 23, final pass)
+
+Published the second December 23 pass as `3b66280` and completed the remaining side-by-side Italian (`it-IT`), altitude/solar-HUD, and patch-chain verification (`build/parity-20261223/evidence/p3-*`):
+
+- **Localization audit & fixes**: confirmed full EN/IT key parity (`232/232` keys in `android/app/src/main/res`, `29/29` keys in `roadstr-integration/src/main/res`, zero missing keys) and verified Italian UI side-by-side across Home, expanded drawer, Profile, Settings, Jellyfin, Weather, and Music (`p3-01` through `p3-07`). Localized the last hardcoded accessibility label (`Show controls` / `Mostra controlli` in `AutomotiveDashboard.kt`) and verified it via `uiautomator dump` on the collapsed landscape dashboard bar.
+- **Expanded home drawer & ZTL clearance (`NativeRoadstrShell.kt`, `NativeHomeChrome.kt`)**: hid `NativeZtlWarningBanner` while `homeState.expanded` is true so it no longer overlaps `Ready to go?` / `Pronto a partire?`, and matched Flutter's `10.sp` SemiBold quick-action label sizing in Voyager skin so `"La mia posizione"` renders cleanly on one line without ellipsis (`p3-after-it-home-expanded-pair.jpg`).
+- **Altitude & live solar auto-dark during navigation**: verified the `Show altitude` (`△ 148 ft`) badge and live post-sunset solar dark theme during active navigation (`p3-08-nav-altitude-pair.jpg`, `p3-after-it-home-expanded-pair.jpg`).
+- **Full patch chain & build sign-off**: persisted the final two mirror edits as `patches/roadstr-native/0019-voyager-home-ztl-and-label-polish.patch`. Applied all 19 patches (`0001`–`0019`) in order to a clean archive of pinned Roadstr `1.2.3` (`043abd770ce6d3e6ac83be08dd727782b44ccc6d`) and verified all **37 modified files match `.roadstr-native` byte-for-byte** (plus all 4 deleted files). Final offline Gradle run passed with **153 JVM tests, 0 failures, 0 errors, 0 skips**, and all 4 debug ABI APKs (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `universal`) built.
+- **Emulator/JVM parity status & honest device boundary**: visual UI and UX parity across the Flutter `04a5d66` surface (plus preserved upstream Roadstr 1.2.3 features) is complete on API 34 emulators and JVM tests. Only physical-device / production-environment checks remain outside emulator verification: signed in-place upgrade from a production Flutter `0.2.4` APK (real Keystore Hive key unwrap), audible Kokoro/Piper TTS & physical microphone offline STT, physical Bluetooth/AVRCP/steering-wheel/telephony hardware, live Nostr relay/Amber signer publishing, and sustained screen-off/battery road testing (tracked in `docs/KNOWN_LIMITATIONS.md`).

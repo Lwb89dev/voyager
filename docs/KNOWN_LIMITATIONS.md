@@ -27,7 +27,7 @@ Voyager does not request `RECEIVE_SMS` and does not act as the default SMS app. 
 
 ## Legacy data still left in the Flutter files
 
-Version 1 of the importer does not copy Roadstr profile data, a second music backend, folder filters, or playback queues. Those rows are reported and the original files are left as they were. See `docs/migration/LEGACY_DATA_MIGRATION.md`.
+The version 3 importer migrates Voyager preferences, both music backend drafts, folder filters, equalizer settings, podcast subscriptions/positions, favorites, search history, parking, and Amber/nsec identity while leaving original Flutter files untouched. Ephemeral playback queues and non-reusable Flutter caches are not copied and are reported when present. Real Android Keystore unwrap during a signed in-place upgrade from a production `0.2.4` APK still requires device verification. See `docs/migration/LEGACY_DATA_MIGRATION.md`.
 
 ## Product shape
 

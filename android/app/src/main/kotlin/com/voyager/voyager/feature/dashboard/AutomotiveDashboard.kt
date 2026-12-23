@@ -177,13 +177,14 @@ private fun AutomotiveButtonBar(
         .padding(bottom = 8.dp)) {
         if (collapsed) {
             val active = plugins.firstOrNull { it.manifest.id == activeId }
+            val showControlsLabel = stringResource(R.string.voyager_show_controls)
             ChromeSurface(
                 modifier = Modifier
                     .width(116.dp)
                     .height(44.dp)
                     .clickable(onClick = onToggleCollapsed)
                     .semantics {
-                        contentDescription = "Show controls"
+                        contentDescription = showControlsLabel
                         role = Role.Button
                     },
             ) {

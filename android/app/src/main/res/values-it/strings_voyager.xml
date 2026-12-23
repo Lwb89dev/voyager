@@ -79,6 +79,7 @@
     <string name="voyager_migration_skip">Continua senza importare</string>
     <string name="voyager_migration_unsupported">Alcuni dati non sono stati importati e restano intatti nei file originali:</string>
     <string name="voyager_hide">Nascondi</string>
+    <string name="voyager_show_controls">Mostra controlli</string>
     <string name="voyager_library">Libreria</string>
     <string name="voyager_stop">Interrompi</string>
     <string name="voyager_no_music_found">Nessun brano trovato</string>

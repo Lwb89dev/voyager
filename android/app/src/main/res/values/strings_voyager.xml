@@ -79,6 +79,7 @@
     <string name="voyager_migration_skip">Continue without importing</string>
     <string name="voyager_migration_unsupported">Some data was not imported. It remains untouched in the original files:</string>
     <string name="voyager_hide">Hide</string>
+    <string name="voyager_show_controls">Show controls</string>
     <string name="voyager_library">Library</string>
     <string name="voyager_stop">Stop</string>
     <string name="voyager_no_music_found">No music found</string>
