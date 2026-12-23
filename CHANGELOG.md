@@ -2,7 +2,15 @@
 
 All notable changes to Voyager are documented in this file.
 
-Starting with **v1.6.0**, Voyager aligns its version number directly with the integrated [Roadstr](https://github.com/roadstrapp/roadstr-app) release.
+## [1.0.0] - 2026-12-23
+
+First stable **v1.0.0** native Kotlin and Jetpack Compose release (`versionCode 2008`), built on **Roadstr v1.6.0** (`2811ac9ceb8df2ffb141105bca46eb0e517109f6`).
+
+### Changed
+- **MIT License**: switched Voyager's licence from GPL v3 to the [MIT License](LICENSE) (matching Roadstr 1.6.0's MIT licence; third-party components keep their own licences) and updated Settings → Info → Licence to display `MIT`.
+- **Strict Google-free verification**: audited all Gradle configurations, manifests, Kotlin sources, and built APKs for Google Play Services, Firebase, MLKit, Ads, Maps/Fonts/Speech APIs, and Google/Startpage search endpoints; hardened `tools/check_no_google.sh` to enforce zero Google Services across all APK layers and zero Google search URLs across DEX/manifest.
+- **Version bump**: set `versionName = "1.0.0"` and `versionCode = 2008` (monotonic in-place upgrade over `2007` and legacy Flutter `0.2.4+6`).
+- **Release runtime debug pass**: verified the R8-minified signed release APK live on Android API 34 emulator (0 crashes, 0 uncaught exceptions, `screenBrightness=-1.0`, verified `1.0.0 (2008)` and `MIT` in Settings).
 
 ## [1.6.0] - 2026-12-23
 

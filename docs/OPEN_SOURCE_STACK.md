@@ -9,7 +9,7 @@ Jetpack Compose app (v1.6.0) uses and what leaves the device.
 | Concern | Tool | Licence | Where it runs |
 | --- | --- | --- | --- |
 | UI | Jetpack Compose (Material 3) | Apache 2.0 | On device |
-| Navigation & maps | [Roadstr 1.6.0](https://github.com/roadstrapp/roadstr-app) + MapLibre Native 13.5.2 | GPL v3 / BSD-2-Clause | On device |
+| Navigation & maps | [Roadstr 1.6.0](https://github.com/roadstrapp/roadstr-app) + MapLibre Native 13.5.2 | MIT / BSD-2-Clause | On device |
 | Routing | OSRM / GraphHopper / ORS / Valhalla (offline) | BSD / Apache 2.0 / MIT | Public, self-hosted, or on device |
 | Map data & POIs | OpenStreetMap, Overpass API, Nominatim | ODbL | Public / offline MBTiles & PMTiles |
 | Road reports | Nostr relays (NIP-55/NIP-46 Amber or local `nsec`) | — | Public or user relays |
@@ -56,4 +56,5 @@ Nothing else. No analytics or crash-reporting SDK exists anywhere in the codebas
 
 ## Licence
 
-Voyager is GPL v3, inherited from Roadstr and eSpeak-NG.
+Voyager is licensed under the [MIT License](../LICENSE), matching Roadstr 1.6.0.
+Third-party components (such as bundled eSpeak-NG under GPL v3) keep their own licences.

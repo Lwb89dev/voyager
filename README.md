@@ -5,17 +5,17 @@ Navigation, music, podcasts, weather, voice guidance and phone — one screen a
 driver can read at a glance, in a phone mounted on a dashboard. No account, no
 telemetry, no proprietary dependencies.
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Android](https://img.shields.io/badge/platform-Android-3DDC84.svg)](#requirements)
 [![Built with Kotlin](https://img.shields.io/badge/built%20with-Kotlin%20%2F%20Compose-7F52FF.svg)](docs/BUILDING.md)
 [![Roadstr 1.6.0](https://img.shields.io/badge/Roadstr-v1.6.0-6D28D9.svg)](roadstr-integration/upstream.properties)
 
 ---
 
-## Native Kotlin app (v1.6.0)
+## Native Kotlin app (v1.0.0)
 
-Voyager is a native **Kotlin and Jetpack Compose** Android application aligned
-with **Roadstr v1.6.0**. Roadstr is compiled directly from a pinned upstream
+Voyager `v1.0.0` is a native **Kotlin and Jetpack Compose** Android application
+built on **Roadstr v1.6.0**. Roadstr is compiled directly from a pinned upstream
 commit via `:roadstr-integration` and 11 small, reproducible patches — never
 forked into a second navigation stack. See [CHANGELOG.md](CHANGELOG.md) for the
 full release notes and [docs/BUILDING.md](docs/BUILDING.md) for build details.
@@ -177,7 +177,9 @@ proposing new dashboard panels.
 
 ## License
 
-Voyager is licensed under the [GNU General Public License v3.0](LICENSE).
+Voyager is licensed under the [MIT License](LICENSE). Third-party components
+(such as bundled eSpeak-NG) keep their own licences — see
+[docs/OPEN_SOURCE_STACK.md](docs/OPEN_SOURCE_STACK.md).
 
 ## Support
 

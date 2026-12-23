@@ -109,7 +109,7 @@ fun AutomotiveSettingsScreen(
                     item { VoyagerInfoRow(VoyagerStrings.infoMaps, "openstreetmap.org") { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.openstreetmap.org"))) } }
                     item { VoyagerInfoRow(VoyagerStrings.infoWeather, "open-meteo.com") { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://open-meteo.com"))) } }
                     item { VoyagerInfoRow(VoyagerStrings.infoSpeech, "Kokoro · eSpeak-NG") }
-                    item { VoyagerInfoRow(VoyagerStrings.infoLicence, "GPL v3") }
+                    item { VoyagerInfoRow(VoyagerStrings.infoLicence, "MIT") }
                     item { VoyagerInfoRow(VoyagerStrings.infoSource, "github.com/Lwb89dev/voyager") { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Lwb89dev/voyager"))) } }
                     item { Spacer(Modifier.height(16.dp)); VoyagerSupportTile(snackbar) }
                 }

@@ -2,6 +2,8 @@ allprojects {
     configurations.all {
         exclude(group = "com.google.android.gms")
         exclude(group = "com.google.android.play")
+        exclude(group = "com.google.android.finsky")
+        exclude(group = "com.google.android.location")
         exclude(group = "com.google.firebase")
         exclude(group = "com.google.mlkit")
         exclude(group = "com.google.android.datatransport")
