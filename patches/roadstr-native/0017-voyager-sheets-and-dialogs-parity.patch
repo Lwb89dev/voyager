@@ -1,0 +1,1430 @@
+--- a/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/home/NativeRoadstrShell.kt
+@@ -4066,6 +4066,10 @@ fun NativeRoadstrShell(
+                 NativeZtlWarningBanner(
+                     visible = !hostChromeObscured && ztlWarningKey != null && dismissedZtlWarning != ztlWarningKey &&
+                         !activeNavigationState.arrived &&
++                        !parkingPanelVisible &&
++                        contextMenuPoint == null &&
++                        roadEventState.surface == app.roadstr.feature.report.NativeRoadEventSurface.Hidden &&
++                        savedPlacesState.status == NativeSavedPlacesStatus.Hidden &&
+                         searchState.status == NativeSearchUiStatus.Hidden &&
+                         routePlanningState.status != NativeRoutePlanningStatus.Planner,
+                     inside = insideZtl,
+@@ -4178,7 +4182,79 @@ fun NativeRoadstrShell(
+                     )
+                 }
+                 if (favoriteEditorVisible) {
+-                    AlertDialog(
++                    val saveFavorite: (SearchResponsePoint?) -> Unit = { picked ->
++                        favoriteEditorBusy = true
++                        favoriteEditorError = false
++                        journeyScope.launch {
++                            val index = favoriteEditorIndex
++                            val existing = index?.let { favorites.getOrNull(it) }
++                            val point = picked ?: if (
++                                existing != null &&
++                                favoriteEditorAddress.trim() == favoriteEditorOriginalAddress.trim()
++                            ) {
++                                SearchResponsePoint(
++                                    existing.point.latitude,
++                                    existing.point.longitude,
++                                )
++                            } else {
++                                runCatching {
++                                    journeyGateway?.search(
++                                        query = favoriteEditorAddress.trim(),
++                                        near = gpsSearchPoint,
++                                        languageCode = voiceLanguage,
++                                        onPartial = {},
++                                    )?.firstOrNull()?.position
++                                }.getOrNull()
++                            }
++                            if (point == null) {
++                                favoriteEditorBusy = false
++                                favoriteEditorError = true
++                            } else {
++                                val place = NativeSavedPlace(
++                                    label = favoriteEditorLabel.trim(),
++                                    address = favoriteEditorAddress.trim(),
++                                    point = NativeMapPoint(point.latitude, point.longitude),
++                                )
++                                if (savedPlacesSession.upsert(savedPlacesState.revision, place, index)) {
++                                    favorites = savedPlacesSession.state.value.favorites
++                                    onFavoritesChanged(favorites)
++                                    nostrHost?.favoritesChangedLocally(favorites)
++                                    favoriteEditorVisible = false
++                                } else {
++                                    favoriteEditorError = true
++                                }
++                                favoriteEditorBusy = false
++                            }
++                        }
++                    }
++                    if (LocalNativeHostVoyagerSkin.current) {
++                        app.roadstr.feature.saved.VoyagerFavoriteEditorDialog(
++                            isEdit = favoriteEditorIndex != null,
++                            initialTitle = favoriteEditorLabel,
++                            label = favoriteEditorLabel,
++                            address = favoriteEditorAddress,
++                            busy = favoriteEditorBusy,
++                            error = favoriteEditorError,
++                            onLabelChange = {
++                                favoriteEditorLabel = it
++                                favoriteEditorError = false
++                            },
++                            onAddressChange = {
++                                favoriteEditorAddress = it
++                                favoriteEditorError = false
++                            },
++                            onSearchSuggestions = { query ->
++                                journeyGateway?.search(
++                                    query = query,
++                                    near = gpsSearchPoint,
++                                    languageCode = voiceLanguage,
++                                    onPartial = {},
++                                ).orEmpty()
++                            },
++                            onDismiss = { favoriteEditorVisible = false },
++                            onSave = saveFavorite,
++                        )
++                    } else AlertDialog(
+                         onDismissRequest = {
+                             if (!favoriteEditorBusy) favoriteEditorVisible = false
+                         },
+@@ -4229,51 +4305,7 @@ fun NativeRoadstrShell(
+                                 enabled = !favoriteEditorBusy &&
+                                     favoriteEditorLabel.isNotBlank() &&
+                                     favoriteEditorAddress.isNotBlank(),
+-                                onClick = {
+-                                    favoriteEditorBusy = true
+-                                    favoriteEditorError = false
+-                                    journeyScope.launch {
+-                                        val index = favoriteEditorIndex
+-                                        val existing = index?.let { favorites.getOrNull(it) }
+-                                        val point = if (
+-                                            existing != null &&
+-                                            favoriteEditorAddress.trim() == favoriteEditorOriginalAddress.trim()
+-                                        ) {
+-                                            SearchResponsePoint(
+-                                                existing.point.latitude,
+-                                                existing.point.longitude,
+-                                            )
+-                                        } else {
+-                                            runCatching {
+-                                                journeyGateway?.search(
+-                                                    query = favoriteEditorAddress.trim(),
+-                                                    near = gpsSearchPoint,
+-                                                    languageCode = voiceLanguage,
+-                                                    onPartial = {},
+-                                                )?.firstOrNull()?.position
+-                                            }.getOrNull()
+-                                        }
+-                                        if (point == null) {
+-                                            favoriteEditorBusy = false
+-                                            favoriteEditorError = true
+-                                        } else {
+-                                            val place = NativeSavedPlace(
+-                                                label = favoriteEditorLabel.trim(),
+-                                                address = favoriteEditorAddress.trim(),
+-                                                point = NativeMapPoint(point.latitude, point.longitude),
+-                                            )
+-                                            if (savedPlacesSession.upsert(savedPlacesState.revision, place, index)) {
+-                                                favorites = savedPlacesSession.state.value.favorites
+-                                                onFavoritesChanged(favorites)
+-                                                nostrHost?.favoritesChangedLocally(favorites)
+-                                                favoriteEditorVisible = false
+-                                            } else {
+-                                                favoriteEditorError = true
+-                                            }
+-                                            favoriteEditorBusy = false
+-                                        }
+-                                    }
+-                                },
++                                onClick = { saveFavorite(null) },
+                             ) {
+                                 androidx.compose.material3.Text(stringResource(R.string.native_settings_nwc_save))
+                             }
+--- a/android/app/src/main/kotlin/app/roadstr/feature/navigation/NativeNavigationHud.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/navigation/NativeNavigationHud.kt
+@@ -349,7 +349,7 @@ fun NativeZtlWarningBanner(
+             Modifier
+                 .align(Alignment.BottomCenter)
+                 .navigationBarsPadding()
+-                .padding(start = 16.dp, end = if (navigating) 72.dp else 16.dp, bottom = if (navigating) 236.dp else 104.dp)
++                .padding(start = 16.dp, end = if (navigating) 72.dp else 16.dp, bottom = if (navigating) 236.dp else 164.dp)
+         } else {
+             Modifier
+                 .align(Alignment.BottomCenter)
+--- a/android/app/src/main/kotlin/app/roadstr/feature/place/NativePlaceDetailsPanel.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/place/NativePlaceDetailsPanel.kt
+@@ -640,7 +640,10 @@ private fun connectorLabel(connector: OsmEvConnector): String {
+ @Composable
+ private fun VoyagerPlaceCard(snapshot: NativePlaceUiSnapshot, onClose: () -> Unit, onNavigate: () -> Unit, modifier: Modifier) {
+     if (snapshot.status == NativePlaceUiStatus.Hidden) return
+-    val title = snapshot.article?.title ?: snapshot.details?.name ?: snapshot.address ?: snapshot.title.orEmpty()
++    val title = snapshot.article?.title
++        ?: snapshot.details?.name
++        ?: snapshot.title?.takeIf { it.isNotBlank() }
++        ?: snapshot.address.orEmpty()
+     val subtitle = snapshot.address?.takeIf { it != title }
+     Surface(modifier = modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp),
+         color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface,
+--- a/android/app/src/main/kotlin/app/roadstr/feature/report/NativeRoadEventPanels.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/report/NativeRoadEventPanels.kt
+@@ -2,6 +2,8 @@ package app.roadstr.feature.report
+ 
+ import androidx.annotation.StringRes
+ import androidx.compose.foundation.BorderStroke
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.BoxWithConstraints
+@@ -10,9 +12,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
+ import androidx.compose.foundation.layout.FlowRow
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.heightIn
++import androidx.compose.foundation.layout.imePadding
+ import androidx.compose.foundation.layout.navigationBarsPadding
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+@@ -25,9 +29,19 @@ import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.foundation.text.KeyboardOptions
+ import androidx.compose.foundation.verticalScroll
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.automirrored.rounded.Send
++import androidx.compose.material.icons.outlined.Cancel
++import androidx.compose.material.icons.outlined.CheckCircle
++import androidx.compose.material.icons.rounded.Check
++import androidx.compose.material.icons.rounded.ChevronRight
++import androidx.compose.material.icons.rounded.Close
++import androidx.compose.material.icons.rounded.Speed
+ import androidx.compose.material3.AlertDialog
+ import androidx.compose.material3.Button
++import androidx.compose.material3.ButtonDefaults
+ import androidx.compose.material3.CircularProgressIndicator
++import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.OutlinedButton
+ import androidx.compose.material3.OutlinedTextField
+@@ -35,6 +49,7 @@ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.remember
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.Color
+@@ -51,11 +66,15 @@ import androidx.compose.ui.text.input.KeyboardType
+ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.compose.ui.window.Dialog
++import androidx.compose.ui.window.DialogProperties
+ import app.roadstr.R
+ import app.roadstr.core.protocol.nostr.RoadCategoryWire
+ import app.roadstr.core.ui.SheetGrabHandle
+ import app.roadstr.core.ui.RoadEventCategoryIcon
+ import app.roadstr.core.ui.rememberSheetDragState
++import app.roadstr.feature.home.LocalNativeHostVoyagerSkin
+ import app.roadstr.feature.profile.NativeProfileAvatar
+ import java.util.Locale
+ 
+@@ -116,10 +135,25 @@ private fun PrivacyNotice(
+     onClose: (Long) -> Unit,
+     onAccept: (Long) -> Unit,
+ ) {
++    val voyager = LocalNativeHostVoyagerSkin.current
+     AlertDialog(
+         onDismissRequest = { onClose(revision) },
+-        title = { Text(stringResource(R.string.native_road_event_privacy_title)) },
+-        text = { Text(stringResource(R.string.native_road_event_privacy_body)) },
++        containerColor = MaterialTheme.colorScheme.surface,
++        tonalElevation = if (voyager) 0.dp else 6.dp,
++        shape = RoundedCornerShape(if (voyager) 20.dp else 28.dp),
++        title = {
++            Text(
++                stringResource(R.string.native_road_event_privacy_title),
++                fontSize = if (voyager) 17.sp else MaterialTheme.typography.headlineSmall.fontSize,
++                fontWeight = if (voyager) FontWeight.Bold else FontWeight.Normal,
++            )
++        },
++        text = {
++            Text(
++                stringResource(R.string.native_road_event_privacy_body),
++                color = MaterialTheme.colorScheme.onSurfaceVariant,
++            )
++        },
+         dismissButton = {
+             TextButton(
+                 onClick = { onClose(revision) },
+@@ -131,6 +165,7 @@ private fun PrivacyNotice(
+         confirmButton = {
+             Button(
+                 onClick = { onAccept(revision) },
++                shape = RoundedCornerShape(if (voyager) 12.dp else 24.dp),
+                 modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+             ) {
+                 Text(stringResource(R.string.native_road_event_understand))
+@@ -139,6 +174,85 @@ private fun PrivacyNotice(
+     )
+ }
+ 
++@Composable
++private fun RoadEventSheetContainer(
++    title: String,
++    maxHeightFraction: Float,
++    modal: Boolean,
++    onDismiss: () -> Unit,
++    modifier: Modifier,
++    content: @Composable (androidx.compose.foundation.layout.ColumnScope.() -> Unit),
++) {
++    val drag = rememberSheetDragState(onDismiss)
++    if (modal) {
++        Dialog(
++            onDismissRequest = onDismiss,
++            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
++        ) {
++            BoxWithConstraints(
++                modifier = Modifier
++                    .fillMaxSize()
++                    .clickable(
++                        interactionSource = remember { MutableInteractionSource() },
++                        indication = null,
++                        onClick = onDismiss,
++                    )
++                    .imePadding(),
++                contentAlignment = Alignment.BottomCenter,
++            ) {
++                Surface(
++                    modifier = Modifier
++                        .widthIn(max = 640.dp)
++                        .fillMaxWidth()
++                        .padding(horizontal = 12.dp)
++                        .navigationBarsPadding()
++                        .padding(bottom = 12.dp)
++                        .heightIn(max = maxHeight * maxHeightFraction)
++                        .clickable(
++                            interactionSource = remember { MutableInteractionSource() },
++                            indication = null,
++                            onClick = {},
++                        )
++                        .then(drag.sheet)
++                        .semantics { paneTitle = title },
++                    color = MaterialTheme.colorScheme.surface,
++                    contentColor = MaterialTheme.colorScheme.onSurface,
++                    shape = RoundedCornerShape(20.dp),
++                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline),
++                    tonalElevation = 0.dp,
++                    shadowElevation = 8.dp,
++                ) {
++                    Column {
++                        SheetGrabHandle(drag.handle)
++                        content()
++                    }
++                }
++            }
++        }
++        return
++    }
++    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
++        Surface(
++            modifier = Modifier
++                .fillMaxWidth()
++                .heightIn(max = maxHeight * maxHeightFraction)
++                .then(drag.sheet)
++                .semantics { paneTitle = title },
++            color = MaterialTheme.colorScheme.surface,
++            contentColor = MaterialTheme.colorScheme.onSurface,
++            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
++            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
++            tonalElevation = 6.dp,
++            shadowElevation = 8.dp,
++        ) {
++            Column(modifier = Modifier.navigationBarsPadding()) {
++                SheetGrabHandle(drag.handle)
++                content()
++            }
++        }
++    }
++}
++
+ @OptIn(ExperimentalLayoutApi::class)
+ @Composable
+ private fun RoadEventDetailPanel(
+@@ -151,114 +265,107 @@ private fun RoadEventDetailPanel(
+     onZap: (Long) -> Unit,
+     modifier: Modifier,
+ ) {
++    val voyager = LocalNativeHostVoyagerSkin.current
+     val title = categoryLabel(detail.category)
+-    val drag = rememberSheetDragState { onClose(revision) }
+-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+-        Surface(
++    RoadEventSheetContainer(
++        title = title,
++        maxHeightFraction = 0.84f,
++        modal = voyager,
++        onDismiss = { onClose(revision) },
++        modifier = modifier,
++    ) {
++        Column(
+             modifier = Modifier
+-                .fillMaxWidth()
+-                .heightIn(max = maxHeight * 0.84f)
+-                .then(drag.sheet)
+-                .semantics { paneTitle = title },
+-            color = MaterialTheme.colorScheme.surface,
+-            contentColor = MaterialTheme.colorScheme.onSurface,
+-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+-            tonalElevation = 6.dp,
+-            shadowElevation = 8.dp,
++                .weight(1f, fill = false)
++                .verticalScroll(rememberScrollState())
++                .padding(start = 20.dp, end = 20.dp, bottom = if (voyager) 20.dp else 0.dp),
+         ) {
+-            Column(modifier = Modifier.navigationBarsPadding()) {
+-                SheetGrabHandle(drag.handle)
+-                Column(
+-                    modifier = Modifier
+-                        .weight(1f, fill = false)
+-                        .verticalScroll(rememberScrollState())
+-                        .padding(horizontal = 18.dp),
+-                ) {
+-                    DetailHeader(detail, title)
+-                    SourceCaption(detail.source)
+-                    detail.speedLimit?.let { speed ->
+-                        Spacer(modifier = Modifier.height(12.dp))
+-                        Row(verticalAlignment = Alignment.CenterVertically) {
+-                            SpeedBadge(speed, detail.speedUnit)
+-                            Spacer(modifier = Modifier.width(8.dp))
+-                            Text(
+-                                stringResource(R.string.native_road_event_reported_speed),
+-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                                style = MaterialTheme.typography.bodySmall,
+-                            )
+-                        }
+-                    }
+-                    if (detail.comment.isNotEmpty()) {
+-                        Spacer(modifier = Modifier.height(12.dp))
+-                        Text(
+-                            detail.comment,
+-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                            style = MaterialTheme.typography.bodyMedium,
+-                        )
+-                    }
+-                    if (detail.category == RoadCategoryWire.SPEED_CAMERA && detail.loggedIn) {
+-                        Spacer(modifier = Modifier.height(10.dp))
+-                        OutlinedButton(
+-                            onClick = { onEditSpeedLimit(revision, null) },
+-                            modifier = Modifier
+-                                .fillMaxWidth()
+-                                .sizeIn(minHeight = 48.dp),
+-                        ) {
+-                            Text(
+-                                stringResource(
+-                                    if (detail.owner) {
+-                                        R.string.native_road_event_edit_speed
+-                                    } else {
+-                                        R.string.native_road_event_request_speed
+-                                    },
+-                                ),
+-                            )
+-                        }
+-                    }
+-                    if (detail.owner && detail.editRequests.isNotEmpty()) {
+-                        PendingEditRequests(revision, detail, onEditSpeedLimit)
+-                    }
+-                    Spacer(modifier = Modifier.height(14.dp))
+-                    ConfirmationCounts(detail)
+-                    Spacer(modifier = Modifier.height(12.dp))
+-                    ReporterRow(revision, detail, onOpenReporter)
+-                    if (detail.loggedIn) {
+-                        Spacer(modifier = Modifier.height(16.dp))
+-                        VoteActions(revision, onVote)
+-                    } else {
+-                        Spacer(modifier = Modifier.height(10.dp))
+-                        Text(
+-                            stringResource(R.string.native_road_event_login_confirm),
+-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                            style = MaterialTheme.typography.bodySmall,
+-                        )
+-                    }
+-                    Spacer(modifier = Modifier.height(12.dp))
+-                    OutlinedButton(
+-                        onClick = { onZap(revision) },
+-                        modifier = Modifier
+-                            .fillMaxWidth()
+-                            .sizeIn(minHeight = 48.dp),
+-                        border = BorderStroke(1.dp, BitcoinOrange),
+-                    ) {
+-                        Text("⚡ ", color = BitcoinOrange)
+-                        Text(
+-                            stringResource(R.string.native_road_event_zap),
+-                            color = BitcoinOrange,
+-                        )
+-                    }
++            DetailHeader(detail, title)
++            SourceCaption(detail.source)
++            detail.speedLimit?.let { speed ->
++                Spacer(modifier = Modifier.height(12.dp))
++                Row(verticalAlignment = Alignment.CenterVertically) {
++                    SpeedBadge(speed, detail.speedUnit)
++                    Spacer(modifier = Modifier.width(8.dp))
++                    Text(
++                        stringResource(R.string.native_road_event_reported_speed),
++                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                        style = MaterialTheme.typography.bodySmall,
++                    )
+                 }
+-                TextButton(
+-                    onClick = { onClose(revision) },
++            }
++            if (detail.comment.isNotEmpty()) {
++                Spacer(modifier = Modifier.height(12.dp))
++                Text(
++                    detail.comment,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    style = MaterialTheme.typography.bodyMedium,
++                )
++            }
++            if (detail.category == RoadCategoryWire.SPEED_CAMERA && detail.loggedIn) {
++                Spacer(modifier = Modifier.height(10.dp))
++                OutlinedButton(
++                    onClick = { onEditSpeedLimit(revision, null) },
++                    shape = RoundedCornerShape(12.dp),
+                     modifier = Modifier
+-                        .align(Alignment.End)
+-                        .padding(horizontal = 12.dp, vertical = 4.dp)
+-                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
++                        .fillMaxWidth()
++                        .sizeIn(minHeight = 48.dp),
+                 ) {
+-                    Text(stringResource(R.string.native_road_event_close))
++                    Text(
++                        stringResource(
++                            if (detail.owner) {
++                                R.string.native_road_event_edit_speed
++                            } else {
++                                R.string.native_road_event_request_speed
++                            },
++                        ),
++                    )
+                 }
+             }
++            if (detail.owner && detail.editRequests.isNotEmpty()) {
++                PendingEditRequests(revision, detail, onEditSpeedLimit)
++            }
++            Spacer(modifier = Modifier.height(14.dp))
++            ConfirmationCounts(detail, voyager)
++            Spacer(modifier = Modifier.height(12.dp))
++            ReporterRow(revision, detail, onOpenReporter, voyager)
++            if (detail.loggedIn) {
++                Spacer(modifier = Modifier.height(16.dp))
++                VoteActions(revision, onVote, voyager)
++            } else {
++                Spacer(modifier = Modifier.height(10.dp))
++                Text(
++                    stringResource(R.string.native_road_event_login_confirm),
++                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    style = MaterialTheme.typography.bodySmall,
++                )
++            }
++            Spacer(modifier = Modifier.height(12.dp))
++            OutlinedButton(
++                onClick = { onZap(revision) },
++                shape = RoundedCornerShape(12.dp),
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .sizeIn(minHeight = 48.dp),
++                border = BorderStroke(1.dp, BitcoinOrange),
++            ) {
++                Text("⚡ ", color = BitcoinOrange)
++                Text(
++                    stringResource(R.string.native_road_event_zap),
++                    color = BitcoinOrange,
++                )
++            }
++        }
++        if (!voyager) {
++            TextButton(
++                onClick = { onClose(revision) },
++                modifier = Modifier
++                    .align(Alignment.End)
++                    .padding(horizontal = 12.dp, vertical = 4.dp)
++                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
++            ) {
++                Text(stringResource(R.string.native_road_event_close))
++            }
+         }
+     }
+ }
+@@ -369,23 +476,33 @@ private fun PendingEditRequests(
+ }
+ 
+ @Composable
+-private fun ConfirmationCounts(detail: NativeRoadEventDetail) {
+-    Row {
+-        Text("✓", color = ConfirmGreen)
+-        Spacer(modifier = Modifier.width(4.dp))
+-        Text(
+-            "${detail.confirmations} ${stringResource(R.string.native_road_event_confirmed)}",
+-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+-            style = MaterialTheme.typography.bodySmall,
+-        )
+-        Spacer(modifier = Modifier.width(16.dp))
+-        Text("✕", color = DenyRed)
+-        Spacer(modifier = Modifier.width(4.dp))
+-        Text(
+-            "${detail.denials} ${stringResource(R.string.native_road_event_removed)}",
+-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+-            style = MaterialTheme.typography.bodySmall,
+-        )
++private fun ConfirmationCounts(detail: NativeRoadEventDetail, voyager: Boolean = false) {
++    Row(verticalAlignment = Alignment.CenterVertically) {
++        if (voyager) {
++            Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = ConfirmGreen, modifier = Modifier.size(16.dp))
++            Spacer(modifier = Modifier.width(4.dp))
++            Text("${detail.confirmations}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
++            Spacer(modifier = Modifier.width(16.dp))
++            Icon(Icons.Outlined.Cancel, contentDescription = null, tint = DenyRed, modifier = Modifier.size(16.dp))
++            Spacer(modifier = Modifier.width(4.dp))
++            Text("${detail.denials}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
++        } else {
++            Text("✓", color = ConfirmGreen)
++            Spacer(modifier = Modifier.width(4.dp))
++            Text(
++                "${detail.confirmations} ${stringResource(R.string.native_road_event_confirmed)}",
++                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                style = MaterialTheme.typography.bodySmall,
++            )
++            Spacer(modifier = Modifier.width(16.dp))
++            Text("✕", color = DenyRed)
++            Spacer(modifier = Modifier.width(4.dp))
++            Text(
++                "${detail.denials} ${stringResource(R.string.native_road_event_removed)}",
++                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                style = MaterialTheme.typography.bodySmall,
++            )
++        }
+     }
+ }
+ 
+@@ -394,6 +511,7 @@ private fun ReporterRow(
+     revision: Long,
+     detail: NativeRoadEventDetail,
+     onOpenReporter: (Long) -> Unit,
++    voyager: Boolean = false,
+ ) {
+     val reporter = if (detail.reporterPublic && !detail.reporterLabel.isNullOrBlank()) {
+         detail.reporterLabel
+@@ -429,28 +547,44 @@ private fun ReporterRow(
+                 )
+             }
+             Spacer(modifier = Modifier.width(6.dp))
+-            Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
++            if (voyager) {
++                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
++            } else {
++                Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
++            }
+         }
+     }
+ }
+ 
+ @Composable
+-private fun VoteActions(revision: Long, onVote: (Long, Boolean) -> Unit) {
++private fun VoteActions(revision: Long, onVote: (Long, Boolean) -> Unit, voyager: Boolean = false) {
+     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+         OutlinedButton(
+             onClick = { onVote(revision, true) },
++            shape = RoundedCornerShape(12.dp),
+             modifier = Modifier.weight(1f).sizeIn(minHeight = 48.dp),
+             border = BorderStroke(1.dp, ConfirmGreen),
+         ) {
+-            Text("✓ ", color = ConfirmGreen)
++            if (voyager) {
++                Icon(Icons.Rounded.Check, contentDescription = null, tint = ConfirmGreen, modifier = Modifier.size(16.dp))
++                Spacer(modifier = Modifier.width(6.dp))
++            } else {
++                Text("✓ ", color = ConfirmGreen)
++            }
+             Text(stringResource(R.string.native_road_event_still_there), color = ConfirmGreen)
+         }
+         OutlinedButton(
+             onClick = { onVote(revision, false) },
++            shape = RoundedCornerShape(12.dp),
+             modifier = Modifier.weight(1f).sizeIn(minHeight = 48.dp),
+             border = BorderStroke(1.dp, DenyRed),
+         ) {
+-            Text("✕ ", color = DenyRed)
++            if (voyager) {
++                Icon(Icons.Rounded.Close, contentDescription = null, tint = DenyRed, modifier = Modifier.size(16.dp))
++                Spacer(modifier = Modifier.width(6.dp))
++            } else {
++                Text("✕ ", color = DenyRed)
++            }
+             Text(stringResource(R.string.native_road_event_not_there), color = DenyRed)
+         }
+     }
+@@ -468,106 +602,142 @@ private fun RoadEventComposer(
+     onSubmit: (Long) -> Unit,
+     modifier: Modifier,
+ ) {
++    val voyager = LocalNativeHostVoyagerSkin.current
+     val title = stringResource(R.string.native_road_event_report_title)
+-    val drag = rememberSheetDragState { onClose(revision) }
+-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+-        Surface(
++    val selectedAccent = draft.category?.let { Color(NativeRoadEventPresenter.markerKind(it).accentArgb) }
++    RoadEventSheetContainer(
++        title = title,
++        maxHeightFraction = 0.9f,
++        modal = voyager,
++        onDismiss = { if (!draft.submitting) onClose(revision) },
++        modifier = modifier,
++    ) {
++        Column(
+             modifier = Modifier
+-                .fillMaxWidth()
+-                .heightIn(max = maxHeight * 0.9f)
+-                .then(drag.sheet)
+-                .semantics { paneTitle = title },
+-            color = MaterialTheme.colorScheme.surface,
+-            contentColor = MaterialTheme.colorScheme.onSurface,
+-            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+-            tonalElevation = 6.dp,
+-            shadowElevation = 8.dp,
++                .weight(1f, fill = false)
++                .verticalScroll(rememberScrollState())
++                .padding(start = 20.dp, end = 20.dp, bottom = if (voyager) 20.dp else 0.dp),
+         ) {
+-            Column(modifier = Modifier.navigationBarsPadding()) {
+-                SheetGrabHandle(drag.handle)
+-                Column(
+-                    modifier = Modifier
+-                        .weight(1f, fill = false)
+-                        .verticalScroll(rememberScrollState())
+-                        .padding(horizontal = 18.dp),
+-                ) {
+-                    Text(
+-                        title,
+-                        modifier = Modifier.semantics { heading() },
+-                        style = MaterialTheme.typography.titleMedium,
+-                        fontWeight = FontWeight.Bold,
+-                    )
+-                    Spacer(modifier = Modifier.height(4.dp))
+-                    Text(
+-                        "📍 ${"%.4f".format(Locale.ROOT, draft.latitude)}, " +
+-                            "${"%.4f".format(Locale.ROOT, draft.longitude)}",
+-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                        style = MaterialTheme.typography.bodySmall,
+-                    )
+-                    Spacer(modifier = Modifier.height(12.dp))
+-                    CategoryGrid(revision, draft.category, draft.submitting, onSelectCategory)
+-                    if (draft.category == RoadCategoryWire.SPEED_CAMERA) {
+-                        Spacer(modifier = Modifier.height(12.dp))
+-                        OutlinedTextField(
+-                            value = draft.speedInput,
+-                            onValueChange = { onSpeedChanged(revision, it) },
+-                            modifier = Modifier.fillMaxWidth(),
+-                            enabled = !draft.submitting,
+-                            singleLine = true,
+-                            label = { Text(stringResource(R.string.native_road_event_report_speed)) },
+-                            suffix = { Text(draft.speedUnit) },
+-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+-                        )
+-                    }
+-                    Spacer(modifier = Modifier.height(12.dp))
+-                    OutlinedTextField(
+-                        value = draft.comment,
+-                        onValueChange = { onCommentChanged(revision, it) },
+-                        modifier = Modifier.fillMaxWidth(),
+-                        enabled = !draft.submitting,
+-                        minLines = 2,
+-                        maxLines = 2,
+-                        label = { Text(stringResource(R.string.native_road_event_optional_comment)) },
+-                        supportingText = {
+-                            Text("${draft.comment.length}/${NativeRoadEventPresenter.MAX_REPORT_COMMENT}")
+-                        },
+-                    )
+-                    Spacer(modifier = Modifier.height(10.dp))
+-                    Button(
+-                        onClick = { onSubmit(revision) },
+-                        enabled = draft.category != null && !draft.submitting,
+-                        modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
+-                    ) {
+-                        if (draft.submitting) {
+-                            CircularProgressIndicator(
+-                                modifier = Modifier.size(16.dp),
+-                                strokeWidth = 2.dp,
+-                                color = MaterialTheme.colorScheme.onPrimary,
+-                            )
+-                            Spacer(modifier = Modifier.width(8.dp))
+-                        }
+-                        Text(
+-                            stringResource(
+-                                if (draft.submitting) {
+-                                    R.string.native_road_event_publishing
+-                                } else {
+-                                    R.string.native_road_event_publish
+-                                },
+-                            ),
+-                        )
+-                    }
+-                }
+-                TextButton(
+-                    onClick = { onClose(revision) },
++            Text(
++                title,
++                modifier = Modifier.semantics { heading() },
++                style = MaterialTheme.typography.titleMedium,
++                fontWeight = FontWeight.Bold,
++            )
++            Spacer(modifier = Modifier.height(4.dp))
++            Text(
++                "📍 ${"%.4f".format(Locale.ROOT, draft.latitude)}, " +
++                    "${"%.4f".format(Locale.ROOT, draft.longitude)}",
++                color = MaterialTheme.colorScheme.onSurfaceVariant,
++                style = MaterialTheme.typography.bodySmall,
++            )
++            Spacer(modifier = Modifier.height(12.dp))
++            CategoryGrid(revision, draft.category, draft.submitting, onSelectCategory, voyager)
++            if (draft.category == RoadCategoryWire.SPEED_CAMERA) {
++                Spacer(modifier = Modifier.height(12.dp))
++                OutlinedTextField(
++                    value = draft.speedInput,
++                    onValueChange = { onSpeedChanged(revision, it) },
++                    modifier = Modifier.fillMaxWidth(),
+                     enabled = !draft.submitting,
+-                    modifier = Modifier
+-                        .align(Alignment.End)
+-                        .padding(horizontal = 12.dp, vertical = 4.dp)
+-                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+-                ) {
+-                    Text(stringResource(R.string.native_road_event_cancel))
++                    singleLine = true,
++                    shape = RoundedCornerShape(if (voyager) 12.dp else 4.dp),
++                    leadingIcon = if (voyager) {
++                        {
++                            Icon(
++                                Icons.Rounded.Speed,
++                                contentDescription = null,
++                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
++                                modifier = Modifier.size(18.dp),
++                            )
++                        }
++                    } else null,
++                    placeholder = if (voyager) {
++                        { Text(stringResource(R.string.native_road_event_report_speed), fontSize = 13.sp) }
++                    } else null,
++                    label = if (voyager) null else {
++                        { Text(stringResource(R.string.native_road_event_report_speed)) }
++                    },
++                    suffix = { Text(draft.speedUnit) },
++                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
++                )
++            }
++            Spacer(modifier = Modifier.height(12.dp))
++            OutlinedTextField(
++                value = draft.comment,
++                onValueChange = { onCommentChanged(revision, it) },
++                modifier = Modifier.fillMaxWidth(),
++                enabled = !draft.submitting,
++                minLines = 2,
++                maxLines = 2,
++                shape = RoundedCornerShape(if (voyager) 12.dp else 4.dp),
++                placeholder = if (voyager) {
++                    { Text(stringResource(R.string.native_road_event_optional_comment), fontSize = 13.sp) }
++                } else null,
++                label = if (voyager) null else {
++                    { Text(stringResource(R.string.native_road_event_optional_comment)) }
++                },
++                supportingText = {
++                    Text(
++                        "${draft.comment.length}/${NativeRoadEventPresenter.MAX_REPORT_COMMENT}",
++                        modifier = if (voyager) Modifier.fillMaxWidth() else Modifier,
++                        textAlign = if (voyager) TextAlign.End else TextAlign.Start,
++                    )
++                },
++            )
++            Spacer(modifier = Modifier.height(10.dp))
++            Button(
++                onClick = { onSubmit(revision) },
++                enabled = draft.category != null && !draft.submitting,
++                shape = RoundedCornerShape(if (voyager) 12.dp else 24.dp),
++                colors = if (voyager) {
++                    ButtonDefaults.buttonColors(
++                        containerColor = selectedAccent ?: MaterialTheme.colorScheme.primary,
++                        contentColor = Color.White,
++                        disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.32f),
++                        disabledContentColor = Color.White,
++                    )
++                } else {
++                    ButtonDefaults.buttonColors()
++                },
++                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
++            ) {
++                if (draft.submitting) {
++                    CircularProgressIndicator(
++                        modifier = Modifier.size(16.dp),
++                        strokeWidth = 2.dp,
++                        color = if (voyager) Color.White else MaterialTheme.colorScheme.onPrimary,
++                    )
++                    Spacer(modifier = Modifier.width(8.dp))
++                } else if (voyager) {
++                    Icon(
++                        Icons.AutoMirrored.Rounded.Send,
++                        contentDescription = null,
++                        modifier = Modifier.size(18.dp),
++                    )
++                    Spacer(modifier = Modifier.width(8.dp))
+                 }
++                Text(
++                    stringResource(
++                        if (draft.submitting) {
++                            R.string.native_road_event_publishing
++                        } else {
++                            R.string.native_road_event_publish
++                        },
++                    ),
++                )
++            }
++        }
++        if (!voyager) {
++            TextButton(
++                onClick = { onClose(revision) },
++                enabled = !draft.submitting,
++                modifier = Modifier
++                    .align(Alignment.End)
++                    .padding(horizontal = 12.dp, vertical = 4.dp)
++                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
++            ) {
++                Text(stringResource(R.string.native_road_event_cancel))
+             }
+         }
+     }
+@@ -580,7 +750,38 @@ private fun CategoryGrid(
+     selectedCategory: RoadCategoryWire?,
+     submitting: Boolean,
+     onSelectCategory: (Long, RoadCategoryWire) -> Unit,
++    voyager: Boolean = false,
+ ) {
++    if (voyager) {
++        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
++            val cols = ((maxWidth.value + 8f) / 88f).toInt().coerceIn(4, 7)
++            val rows = RoadCategoryWire.reportable.chunked(cols)
++            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                rows.forEach { rowItems ->
++                    Row(
++                        modifier = Modifier.fillMaxWidth(),
++                        horizontalArrangement = Arrangement.spacedBy(8.dp),
++                    ) {
++                        rowItems.forEach { category ->
++                            CategoryTile(
++                                revision = revision,
++                                category = category,
++                                selected = selectedCategory == category,
++                                submitting = submitting,
++                                onSelectCategory = onSelectCategory,
++                                modifier = Modifier.weight(1f).height(84.dp),
++                                voyager = true,
++                            )
++                        }
++                        repeat(cols - rowItems.size) {
++                            Spacer(modifier = Modifier.weight(1f))
++                        }
++                    }
++                }
++            }
++        }
++        return
++    }
+     FlowRow(
+         modifier = Modifier.fillMaxWidth(),
+         horizontalArrangement = Arrangement.spacedBy(8.dp),
+@@ -588,44 +789,73 @@ private fun CategoryGrid(
+         maxItemsInEachRow = 5,
+     ) {
+         RoadCategoryWire.reportable.forEach { category ->
+-            val marker = NativeRoadEventPresenter.markerKind(category)
+-            val label = categoryLabel(category)
+-            val selected = selectedCategory == category
+-            val accent = Color(marker.accentArgb)
+-            Surface(
+-                modifier = Modifier
+-                    .widthIn(min = 64.dp, max = 80.dp)
+-                    .height(76.dp)
+-                    .selectable(
+-                        selected = selected,
+-                        enabled = !submitting,
+-                        role = Role.RadioButton,
+-                        onClick = { onSelectCategory(revision, category) },
+-                    )
+-                    .semantics {
+-                        this.selected = selected
+-                        contentDescription = label
+-                    },
+-                color = if (selected) accent.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant,
+-                border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) accent else MaterialTheme.colorScheme.outline),
+-                shape = RoundedCornerShape(10.dp),
+-            ) {
+-                Column(
+-                    modifier = Modifier.padding(4.dp),
+-                    horizontalAlignment = Alignment.CenterHorizontally,
+-                    verticalArrangement = Arrangement.Center,
+-                ) {
+-                    RoadEventCategoryIcon(category = category, modifier = Modifier.size(32.dp))
+-                    Spacer(modifier = Modifier.height(2.dp))
+-                    Text(
+-                        label,
+-                        textAlign = TextAlign.Center,
+-                        maxLines = 2,
+-                        overflow = TextOverflow.Ellipsis,
+-                        style = MaterialTheme.typography.labelSmall,
+-                    )
+-                }
+-            }
++            CategoryTile(
++                revision = revision,
++                category = category,
++                selected = selectedCategory == category,
++                submitting = submitting,
++                onSelectCategory = onSelectCategory,
++                modifier = Modifier.widthIn(min = 64.dp, max = 80.dp).height(76.dp),
++                voyager = false,
++            )
++        }
++    }
++}
++
++@Composable
++private fun CategoryTile(
++    revision: Long,
++    category: RoadCategoryWire,
++    selected: Boolean,
++    submitting: Boolean,
++    onSelectCategory: (Long, RoadCategoryWire) -> Unit,
++    modifier: Modifier,
++    voyager: Boolean,
++) {
++    val marker = NativeRoadEventPresenter.markerKind(category)
++    val label = categoryLabel(category)
++    val accent = Color(marker.accentArgb)
++    val dark = MaterialTheme.colorScheme.background.red < 0.5f
++    val idleFill = if (voyager) {
++        if (dark) Color(0xFF1F1F35) else Color(0xFFF3F4F6)
++    } else {
++        MaterialTheme.colorScheme.surfaceVariant
++    }
++    Surface(
++        modifier = modifier
++            .selectable(
++                selected = selected,
++                enabled = !submitting,
++                role = Role.RadioButton,
++                onClick = { onSelectCategory(revision, category) },
++            )
++            .semantics {
++                this.selected = selected
++                contentDescription = label
++            },
++        color = if (selected) accent.copy(alpha = 0.18f) else idleFill,
++        border = BorderStroke(
++            if (selected) 2.dp else if (voyager) 0.5.dp else 1.dp,
++            if (selected) accent else MaterialTheme.colorScheme.outline,
++        ),
++        shape = RoundedCornerShape(10.dp),
++    ) {
++        Column(
++            modifier = Modifier.padding(4.dp),
++            horizontalAlignment = Alignment.CenterHorizontally,
++            verticalArrangement = Arrangement.Center,
++        ) {
++            RoadEventCategoryIcon(category = category, modifier = Modifier.size(32.dp))
++            Spacer(modifier = Modifier.height(3.dp))
++            Text(
++                label,
++                textAlign = TextAlign.Center,
++                maxLines = 2,
++                overflow = TextOverflow.Ellipsis,
++                fontSize = if (voyager) 9.sp else MaterialTheme.typography.labelSmall.fontSize,
++                lineHeight = if (voyager) 11.sp else MaterialTheme.typography.labelSmall.lineHeight,
++                color = MaterialTheme.colorScheme.onSurfaceVariant,
++            )
+         }
+     }
+ }
+--- a/android/app/src/main/kotlin/app/roadstr/feature/saved/NativeParkingPanel.kt
++++ b/android/app/src/main/kotlin/app/roadstr/feature/saved/NativeParkingPanel.kt
+@@ -1,27 +1,44 @@
+ package app.roadstr.feature.saved
+ 
+ import androidx.compose.foundation.BorderStroke
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.PaddingValues
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.imePadding
+ import androidx.compose.foundation.layout.navigationBarsPadding
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.sizeIn
+ import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.layout.widthIn
++import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.foundation.shape.CircleShape
+ import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material.icons.Icons
++import androidx.compose.material.icons.outlined.DeleteOutline
++import androidx.compose.material.icons.rounded.Directions
++import androidx.compose.material.icons.rounded.Explore
++import androidx.compose.material.icons.rounded.Info
++import androidx.compose.material.icons.rounded.LocalParking
++import androidx.compose.material.icons.rounded.WarningAmber
+ import androidx.compose.material3.Button
++import androidx.compose.material3.ButtonDefaults
++import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.OutlinedButton
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.remember
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.Color
+@@ -31,13 +48,19 @@ import androidx.compose.ui.semantics.paneTitle
+ import androidx.compose.ui.semantics.semantics
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.compose.ui.window.Dialog
++import androidx.compose.ui.window.DialogProperties
+ import app.roadstr.R
+ import app.roadstr.core.ui.SheetGrabHandle
+ import app.roadstr.core.ui.rememberSheetDragState
++import app.roadstr.feature.home.LocalNativeHostVoyagerSkin
+ import app.roadstr.feature.map.NativeMapPoint
+ import java.util.Locale
+ 
+-private val ParkingBlue = Color(0xFF42A5F5)
++private val ParkingBlue = Color(0xFF2196F3)
++private val DangerRed = Color(0xFFEF4444)
++private val WarningAmber = Color(0xFFF59E0B)
+ 
+ /**
+  * The parking sheet, as on the Flutter map: only the parking spot. With one
+@@ -54,10 +77,13 @@ fun NativeParkingPanel(
+     onClose: () -> Unit,
+     modifier: Modifier = Modifier,
+ ) {
+-    val title = stringResource(R.string.native_saved_parking_title)
+-    SheetSurface(modifier = modifier.semantics { paneTitle = title }, onDismiss = onClose) {
++    val voyager = LocalNativeHostVoyagerSkin.current
++    val title = stringResource(
++        if (voyager && parking == null) R.string.native_parking_save_here else R.string.native_saved_parking_title,
++    )
++    SheetSurface(modifier = modifier.semantics { paneTitle = title }, onDismiss = onClose, modal = voyager) {
+         Row(verticalAlignment = Alignment.CenterVertically) {
+-            ParkingBadge()
++            ParkingBadge(roundedSquare = voyager)
+             Spacer(modifier = Modifier.width(12.dp))
+             Column(modifier = Modifier.weight(1f)) {
+                 Text(
+@@ -66,7 +92,7 @@ fun NativeParkingPanel(
+                     fontWeight = FontWeight.SemiBold,
+                     modifier = Modifier.semantics { heading() },
+                 )
+-                if (parking != null) {
++                if (parking != null && !voyager) {
+                     Text(
+                         text = coordinates(parking.point),
+                         style = MaterialTheme.typography.bodySmall,
+@@ -74,25 +100,40 @@ fun NativeParkingPanel(
+                     )
+                 }
+             }
+-            TextButton(onClick = onClose, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+-                Text(stringResource(R.string.native_saved_close))
++            if (!voyager) {
++                TextButton(onClick = onClose, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
++                    Text(stringResource(R.string.native_saved_close))
++                }
+             }
+         }
+-        Spacer(modifier = Modifier.height(14.dp))
++        Spacer(modifier = Modifier.height(16.dp))
+         if (parking != null) {
+             Button(
+                 onClick = onNavigate,
+                 modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
+                 shape = RoundedCornerShape(12.dp),
+-            ) { Text(stringResource(R.string.native_saved_parking_navigate)) }
++            ) {
++                if (voyager) {
++                    Icon(Icons.Rounded.Directions, contentDescription = null, modifier = Modifier.size(18.dp))
++                    Spacer(modifier = Modifier.width(8.dp))
++                }
++                Text(stringResource(R.string.native_saved_parking_navigate))
++            }
+             Spacer(modifier = Modifier.height(10.dp))
+             OutlinedButton(
+                 onClick = onRemove,
+                 modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
+                 shape = RoundedCornerShape(12.dp),
+-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
++                border = BorderStroke(1.dp, (if (voyager) DangerRed else MaterialTheme.colorScheme.error).copy(alpha = 0.55f)),
+             ) {
+-                Text(stringResource(R.string.native_saved_parking_remove), color = MaterialTheme.colorScheme.error)
++                if (voyager) {
++                    Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = DangerRed, modifier = Modifier.size(18.dp))
++                    Spacer(modifier = Modifier.width(8.dp))
++                }
++                Text(
++                    stringResource(R.string.native_saved_parking_remove),
++                    color = if (voyager) DangerRed else MaterialTheme.colorScheme.error,
++                )
+             }
+         } else {
+             Button(
+@@ -100,7 +141,18 @@ fun NativeParkingPanel(
+                 enabled = canSaveHere,
+                 modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
+                 shape = RoundedCornerShape(12.dp),
+-            ) { Text(stringResource(R.string.native_parking_save_here)) }
++                colors = if (voyager) {
++                    ButtonDefaults.buttonColors(containerColor = ParkingBlue, contentColor = Color.White)
++                } else {
++                    ButtonDefaults.buttonColors()
++                },
++            ) {
++                if (voyager) {
++                    Icon(Icons.Rounded.LocalParking, contentDescription = null, modifier = Modifier.size(18.dp))
++                    Spacer(modifier = Modifier.width(8.dp))
++                }
++                Text(stringResource(R.string.native_parking_save_here))
++            }
+         }
+     }
+ }
+@@ -121,49 +173,146 @@ fun NativeMapContextMenu(
+     onClose: () -> Unit,
+     modifier: Modifier = Modifier,
+ ) {
++    val voyager = LocalNativeHostVoyagerSkin.current
+     val title = stringResource(R.string.native_map_whats_here)
+-    SheetSurface(modifier = modifier.semantics { paneTitle = title }, onDismiss = onClose) {
+-        Row(verticalAlignment = Alignment.CenterVertically) {
+-            Text(
+-                text = coordinates(point),
+-                style = MaterialTheme.typography.bodySmall,
+-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                modifier = Modifier.weight(1f).semantics { heading() },
+-            )
+-            TextButton(onClick = onClose, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+-                Text(stringResource(R.string.native_saved_close))
++    SheetSurface(modifier = modifier.semantics { paneTitle = title }, onDismiss = onClose, modal = voyager) {
++        if (voyager) {
++            OutlinedButton(
++                onClick = onReportEvent,
++                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
++                shape = RoundedCornerShape(12.dp),
++                border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.6f)),
++            ) {
++                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = WarningAmber, modifier = Modifier.size(18.dp))
++                Spacer(modifier = Modifier.width(8.dp))
++                Text(stringResource(R.string.native_road_event_report_title), color = WarningAmber, fontWeight = FontWeight.SemiBold)
+             }
++            Spacer(modifier = Modifier.height(10.dp))
++            Button(
++                onClick = onSaveParking,
++                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
++                shape = RoundedCornerShape(12.dp),
++            ) {
++                Icon(Icons.Rounded.LocalParking, contentDescription = null, modifier = Modifier.size(18.dp))
++                Spacer(modifier = Modifier.width(8.dp))
++                Text(stringResource(R.string.native_parking_save_here))
++            }
++            Spacer(modifier = Modifier.height(10.dp))
++            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
++                OutlinedButton(
++                    onClick = onExplore,
++                    modifier = Modifier.weight(1f).sizeIn(minHeight = 44.dp),
++                    shape = RoundedCornerShape(12.dp),
++                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
++                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
++                ) {
++                    Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(16.dp))
++                    Spacer(modifier = Modifier.width(6.dp))
++                    Text(stringResource(R.string.native_explore_area), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
++                }
++                OutlinedButton(
++                    onClick = onWhatsHere,
++                    modifier = Modifier.weight(1f).sizeIn(minHeight = 44.dp),
++                    shape = RoundedCornerShape(12.dp),
++                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
++                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
++                ) {
++                    Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(16.dp))
++                    Spacer(modifier = Modifier.width(6.dp))
++                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
++                }
++            }
++        } else {
++            Row(verticalAlignment = Alignment.CenterVertically) {
++                Text(
++                    text = coordinates(point),
++                    style = MaterialTheme.typography.bodySmall,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    modifier = Modifier.weight(1f).semantics { heading() },
++                )
++                TextButton(onClick = onClose, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
++                    Text(stringResource(R.string.native_saved_close))
++                }
++            }
++            Spacer(modifier = Modifier.height(6.dp))
++            Button(
++                onClick = onSaveParking,
++                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
++                shape = RoundedCornerShape(12.dp),
++            ) { Text(stringResource(R.string.native_parking_save_here)) }
++            Spacer(modifier = Modifier.height(10.dp))
++            OutlinedButton(
++                onClick = onReportEvent,
++                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
++                shape = RoundedCornerShape(12.dp),
++            ) { Text(stringResource(R.string.native_road_event_report_title)) }
++            Spacer(modifier = Modifier.height(10.dp))
++            OutlinedButton(
++                onClick = onExplore,
++                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
++                shape = RoundedCornerShape(12.dp),
++            ) { Text(stringResource(R.string.native_explore_area)) }
++            Spacer(modifier = Modifier.height(10.dp))
++            OutlinedButton(
++                onClick = onWhatsHere,
++                modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
++                shape = RoundedCornerShape(12.dp),
++            ) { Text(title) }
+         }
+-        Spacer(modifier = Modifier.height(6.dp))
+-        Button(
+-            onClick = onSaveParking,
+-            modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
+-            shape = RoundedCornerShape(12.dp),
+-        ) { Text(stringResource(R.string.native_parking_save_here)) }
+-        Spacer(modifier = Modifier.height(10.dp))
+-        OutlinedButton(
+-            onClick = onReportEvent,
+-            modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
+-            shape = RoundedCornerShape(12.dp),
+-        ) { Text(stringResource(R.string.native_road_event_report_title)) }
+-        Spacer(modifier = Modifier.height(10.dp))
+-        OutlinedButton(
+-            onClick = onExplore,
+-            modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
+-            shape = RoundedCornerShape(12.dp),
+-        ) { Text(stringResource(R.string.native_explore_area)) }
+-        Spacer(modifier = Modifier.height(10.dp))
+-        OutlinedButton(
+-            onClick = onWhatsHere,
+-            modifier = Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp),
+-            shape = RoundedCornerShape(12.dp),
+-        ) { Text(title) }
+     }
+ }
+ 
+ @Composable
+-private fun SheetSurface(modifier: Modifier, onDismiss: () -> Unit, content: @Composable () -> Unit) {
++private fun SheetSurface(modifier: Modifier, onDismiss: () -> Unit, modal: Boolean = false, content: @Composable () -> Unit) {
+     val drag = rememberSheetDragState(onDismiss)
++    if (modal) {
++        Dialog(
++            onDismissRequest = onDismiss,
++            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
++        ) {
++            Box(
++                modifier = Modifier
++                    .fillMaxSize()
++                    .clickable(
++                        interactionSource = remember { MutableInteractionSource() },
++                        indication = null,
++                        onClick = onDismiss,
++                    )
++                    .imePadding(),
++                contentAlignment = Alignment.BottomCenter,
++            ) {
++                Surface(
++                    modifier = Modifier
++                        .widthIn(max = 640.dp)
++                        .fillMaxWidth()
++                        .padding(horizontal = 12.dp)
++                        .navigationBarsPadding()
++                        .padding(bottom = 12.dp)
++                        .clickable(
++                            interactionSource = remember { MutableInteractionSource() },
++                            indication = null,
++                            onClick = {},
++                        )
++                        .then(drag.sheet),
++                    color = MaterialTheme.colorScheme.surface,
++                    contentColor = MaterialTheme.colorScheme.onSurface,
++                    shape = RoundedCornerShape(20.dp),
++                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline),
++                    tonalElevation = 0.dp,
++                    shadowElevation = 8.dp,
++                ) {
++                    Column {
++                        SheetGrabHandle(drag.handle)
++                        Column(
++                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
++                            verticalArrangement = Arrangement.Top,
++                        ) { content() }
++                    }
++                }
++            }
++        }
++        return
++    }
+     Surface(
+         modifier = modifier.fillMaxWidth().then(drag.sheet),
+         color = MaterialTheme.colorScheme.surface,
+@@ -186,12 +335,17 @@ private fun SheetSurface(modifier: Modifier, onDismiss: () -> Unit, content: @Co
+ }
+ 
+ @Composable
+-private fun ParkingBadge() {
++private fun ParkingBadge(roundedSquare: Boolean = false) {
++    val size = if (roundedSquare) 44.dp else 40.dp
+     Box(
+-        modifier = Modifier.size(40.dp),
++        modifier = Modifier.size(size),
+         contentAlignment = Alignment.Center,
+     ) {
+-        Surface(shape = CircleShape, color = ParkingBlue.copy(alpha = 0.15f), modifier = Modifier.size(40.dp)) {
++        Surface(
++            shape = if (roundedSquare) RoundedCornerShape(12.dp) else CircleShape,
++            color = ParkingBlue.copy(alpha = if (roundedSquare) 0.12f else 0.15f),
++            modifier = Modifier.size(size),
++        ) {
+             Box(contentAlignment = Alignment.Center) {
+                 Text("P", color = ParkingBlue, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+             }

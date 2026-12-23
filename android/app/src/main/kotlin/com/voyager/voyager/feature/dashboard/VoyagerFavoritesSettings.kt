@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -54,11 +56,11 @@ fun VoyagerFavoritesSettings(bridge: NativeHostSettingsBridge, theme: RoadstrThe
                     accent = accent, text = accent, onClick = bridge::addFavorite)
                 if (state.favoritePlaces.isNotEmpty()) {
                     HorizontalDivider(color = border, thickness = .5.dp)
-                    FavoriteSettingRow(Icons.Rounded.FileDownload, stringResource(RoadstrR.string.native_settings_export_favorites),
+                    FavoriteSettingRow(Icons.Outlined.FileDownload, stringResource(RoadstrR.string.native_settings_export_favorites),
                         accent = secondary, text = text, onClick = { bridge.action(NativeSettingsUiAction.ExportFavorites) })
                 }
                 HorizontalDivider(color = border, thickness = .5.dp)
-                FavoriteSettingRow(Icons.Rounded.FileUpload, stringResource(RoadstrR.string.native_settings_import_favorites),
+                FavoriteSettingRow(Icons.Outlined.FileUpload, stringResource(RoadstrR.string.native_settings_import_favorites),
                     accent = secondary, text = text, onClick = { bridge.action(NativeSettingsUiAction.ImportFavorites) })
             }
         }

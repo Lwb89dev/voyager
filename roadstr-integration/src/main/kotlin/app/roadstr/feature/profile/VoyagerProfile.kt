@@ -62,14 +62,18 @@ fun VoyagerLoggedOutProfile(waiting: Boolean, onClose: () -> Unit, onAmber: () -
                 Text(stringResource(R.string.voyager_profile_nostrIdentityInfo), fontSize = 12.sp, lineHeight = 18.sp, color = colors.onSurfaceVariant)
             }
     }
-    if (amberPrompt) AlertDialog(onDismissRequest = { amberPrompt = false }, containerColor = colors.surface, shape = RoundedCornerShape(26.dp),
+    if (amberPrompt) AlertDialog(onDismissRequest = { amberPrompt = false }, containerColor = colors.surface, tonalElevation = 0.dp, shape = RoundedCornerShape(26.dp),
         title = { Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Security, null, Modifier.size(20.dp), tint = colors.primary)
-            Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.voyager_profile_amberDialogTitle), fontSize = 16.sp)
+            Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.voyager_profile_amberDialogTitle), fontSize = 16.sp, fontWeight = FontWeight.Bold)
         } },
-        text = { Text(stringResource(R.string.voyager_profile_amberDescription), fontSize = 13.sp, lineHeight = 19.5.sp) },
-        confirmButton = { Button(onClick = { amberPrompt = false; onAmber() }) { Text(stringResource(R.string.voyager_profile_requestKeyFromAmber)) } },
-        dismissButton = { TextButton(onClick = { amberPrompt = false }) { Text(stringResource(R.string.voyager_profile_cancel)) } })
+        text = { Text(stringResource(R.string.voyager_profile_amberDescription), fontSize = 13.sp, lineHeight = 19.5.sp, color = colors.onSurfaceVariant) },
+        confirmButton = { Button(onClick = { amberPrompt = false; onAmber() }, shape = RoundedCornerShape(10.dp)) {
+            Icon(Icons.Rounded.Security, null, Modifier.size(18.dp), tint = Color.White)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.voyager_profile_requestKeyFromAmber), color = Color.White)
+        } },
+        dismissButton = { TextButton(onClick = { amberPrompt = false }) { Text(stringResource(R.string.voyager_profile_cancel), color = colors.onSurfaceVariant) } })
 }
 
 @Composable
@@ -276,10 +280,10 @@ fun VoyagerReadyProfile(snapshot: NativeProfileSnapshot, onClose: () -> Unit, on
             Text(stringResource(R.string.native_profile_logout), color = Color(0xFFFF4444), fontSize = 14.sp)
         }
     }
-    if (logoutPrompt) AlertDialog(onDismissRequest = { logoutPrompt = false }, containerColor = c.surface, shape = RoundedCornerShape(26.dp),
-        title = { Text(stringResource(R.string.native_profile_logout)) },
-        text = { Text(stringResource(R.string.voyager_profile_logoutConfirmation), fontSize = 13.sp) },
-        confirmButton = { Button(onClick = { logoutPrompt = false; onLogout() }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF4444))) {
-            Text(stringResource(R.string.native_profile_logout))
-        } }, dismissButton = { TextButton(onClick = { logoutPrompt = false }) { Text(stringResource(R.string.voyager_profile_cancel)) } })
+    if (logoutPrompt) AlertDialog(onDismissRequest = { logoutPrompt = false }, containerColor = c.surface, tonalElevation = 0.dp, shape = RoundedCornerShape(26.dp),
+        title = { Text(stringResource(R.string.native_profile_logout), fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+        text = { Text(stringResource(R.string.voyager_profile_logoutConfirmation), fontSize = 13.sp, color = c.onSurfaceVariant) },
+        confirmButton = { Button(onClick = { logoutPrompt = false; onLogout() }, shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF4444))) {
+            Text(stringResource(R.string.native_profile_logout), color = Color.White)
+        } }, dismissButton = { TextButton(onClick = { logoutPrompt = false }) { Text(stringResource(R.string.voyager_profile_cancel), color = c.onSurfaceVariant) } })
 }

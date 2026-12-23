@@ -88,7 +88,7 @@ fun VoyagerNavigationRow(title: String, value: String, icon: ImageVector, onClic
 @Composable
 fun VoyagerSettingSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val colors = LocalVoyagerPalette.current
-    VoyagerSettingsRow {
+    VoyagerSettingsRow(onClick = { onChange(!checked) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), color = colors.textPrimary, fontSize = 14.sp, lineHeight = 20.sp)
             Switch(checked, onChange, colors = SwitchDefaults.colors(
